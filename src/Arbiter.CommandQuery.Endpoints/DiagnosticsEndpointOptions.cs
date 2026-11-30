@@ -48,8 +48,11 @@ public class DiagnosticsEndpointOptions
     /// <summary>
     /// Gets or sets the default authorization policy name applied to all exposed diagnostics routes.
     /// </summary>
-    /// <value>The authorization policy name, or <see langword="null"/> to only require an authenticated user.</value>
-    public string? AuthorizationPolicy { get; set; }
+    /// <value>
+    /// The authorization policy name, or <see langword="null"/> to only require an authenticated user. The default
+    /// is <see cref="LocalhostAuthorizationDefaults.PolicyName"/>.
+    /// </value>
+    public string? AuthorizationPolicy { get; set; } = LocalhostAuthorizationDefaults.PolicyName;
 
     /// <summary>
     /// Gets or sets the authorization policy name for the <c>config-debugger</c> route.

@@ -1,6 +1,7 @@
 using Arbiter.CommandQuery;
 using Arbiter.CommandQuery.Definitions;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,9 +37,10 @@ public static class EndpointRouteExtensions
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
     /// <remarks>
     /// <para>
-    /// Diagnostics routes are secure by default. The <c>health-check</c> and <c>claims-check</c> routes are exposed,
-    /// while the <c>config-debugger</c> and <c>cache-clear</c> routes are disabled until explicitly enabled because
-    /// they expose configuration secrets and allow invalidating the entire cache.
+    /// Diagnostics routes are secure by default. The <c>health-check</c> and <c>claims-check</c> routes are exposed
+    /// with the <see cref="LocalhostAuthorizationDefaults.PolicyName"/> policy, while the <c>config-debugger</c> and
+    /// <c>cache-clear</c> routes are disabled until explicitly enabled because they expose configuration secrets
+    /// and allow invalidating the entire cache.
     /// </para>
     /// <example>
     /// The following example enables the configuration route and restricts it to an administrator policy:
@@ -61,7 +63,14 @@ public static class EndpointRouteExtensions
         if (configure is not null)
             services.Configure(configure);
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAuthorizationHandler, LocalhostAuthorizationHandler>());
+
+        services
+            .AddAuthorizationBuilder()
+            .AddPolicy(LocalhostAuthorizationDefaults.PolicyName, policy => policy.Requirements.Add(new LocalhostAuthorizationRequirement()));
+
         services.AddSingleton<IEndpointRoute, DiagnosticsEndpoint>();
+
         return services;
     }
 

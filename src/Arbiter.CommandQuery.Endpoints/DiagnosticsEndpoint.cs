@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Hybrid;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -22,7 +21,9 @@ namespace Arbiter.CommandQuery.Endpoints;
 /// <param name="options">The options used to control which routes are exposed and how they are authorized.</param>
 /// <remarks>
 /// Routes are exposed based on <see cref="DiagnosticsEndpointOptions"/>. The <c>config-debugger</c> and
-/// <c>cache-clear</c> routes are disabled unless explicitly enabled.
+/// <c>cache-clear</c> routes are disabled unless explicitly enabled. By default, all exposed routes require the
+/// prebuilt <see cref="LocalhostAuthorizationDefaults.PolicyName"/> authorization policy, which restricts access
+/// to requests originating from a loopback address.
 /// </remarks>
 public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IOptions<DiagnosticsEndpointOptions>? options = null) : IEndpointRoute
 {
@@ -101,7 +102,7 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
         // Exclude diagnostics endpoints from OpenAPI/Swagger documentation by default
         route.ExcludeFromDescription();
 
-        // Apply authorization policy if specified, otherwise use the default policy from options
+        // Apply the endpoint policy if specified, otherwise use the default policy from options
         var authorizationPolicy = policy ?? _options.AuthorizationPolicy;
         if (!string.IsNullOrEmpty(authorizationPolicy))
             route.RequireAuthorization(authorizationPolicy);

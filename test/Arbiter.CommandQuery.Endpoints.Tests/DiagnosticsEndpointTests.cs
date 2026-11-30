@@ -84,7 +84,7 @@ public class DiagnosticsEndpointTests
         endpoint.AddRoutes(app);
 
         // Assert
-        AuthorizationPolicies(app, "health-check").Should().Contain("Diagnostics");
+        AuthorizationPolicies(app, "health-check").Should().ContainSingle("Diagnostics");
     }
 
     [Test]
@@ -104,14 +104,30 @@ public class DiagnosticsEndpointTests
         endpoint.AddRoutes(app);
 
         // Assert
-        AuthorizationPolicies(app, "health-check").Should().Contain("Administrator");
+        AuthorizationPolicies(app, "health-check").Should().ContainSingle("Administrator");
     }
 
     [Test]
-    public void AddRoutesWithoutAuthorizationPolicyStillRequiresAuthorization()
+    public void AddRoutesWithDefaultOptionsAppliesLocalhostPolicy()
     {
         // Arrange
         var endpoint = CreateEndpoint(new DiagnosticsEndpointOptions());
+        var app = CreateApplication();
+
+        // Act
+        endpoint.AddRoutes(app);
+
+        // Assert
+        AuthorizationPolicies(app, "health-check").Should().ContainSingle(LocalhostAuthorizationDefaults.PolicyName);
+    }
+
+    [Test]
+    public void AddRoutesWithNullAuthorizationPolicyStillRequiresAuthorization()
+    {
+        // Arrange
+        var options = new DiagnosticsEndpointOptions { AuthorizationPolicy = null };
+
+        var endpoint = CreateEndpoint(options);
         var app = CreateApplication();
 
         // Act
