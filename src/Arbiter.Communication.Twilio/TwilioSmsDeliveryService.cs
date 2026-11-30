@@ -31,8 +31,10 @@ public partial class TwilioSmsDeliveryService : ISmsDeliveryService
         _logger = logger;
         _options = options;
 
-        // Initialize Twilio client with credentials from configuration
-        TwilioClient.Init(_options.Value.UserName, _options.Value.Password);
+        if (string.IsNullOrWhiteSpace(_options.Value.ServiceKey))
+            TwilioClient.Init(_options.Value.UserName, _options.Value.Password);
+        else
+            TwilioClient.Init(_options.Value.UserName, _options.Value.Password, _options.Value.ServiceKey);
     }
 
 
