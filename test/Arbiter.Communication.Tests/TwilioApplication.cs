@@ -16,6 +16,10 @@ public class TwilioApplication : TestHostApplication
 
         // dotnet user-secrets set "Email:ServiceKey" "<SendGrid ApiKey>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
         // dotnet user-secrets set "Sms:SenderNumber" "<Sender Number>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        // dotnet user-secrets set "Sms:UserName" "<Twilio API Key SID>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        // dotnet user-secrets set "Sms:Password" "<Twilio API Key Secret>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        // dotnet user-secrets set "Sms:ServiceKey" "<Twilio Account SID>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+
         // Auth Token: UserName = Account SID, Password = Auth Token
         // API Key: UserName = API Key SID, Password = API Key Secret, ServiceKey = Account SID
 
