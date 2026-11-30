@@ -58,4 +58,56 @@ public class TemplateServiceTests : TestBase
 
         return Task.CompletedTask;
     }
+
+    [Test]
+    public Task ApplyTemplateModel()
+    {
+        var templateService = Services.GetRequiredService<ITemplateService>();
+
+        var model = new TemplateModel
+        {
+            ProductName = "Arbiter",
+            Code = "123456",
+            User = new TemplateUser { DisplayName = "Test User" },
+        };
+
+        var result = templateService.ApplyTemplate(
+            "Hi {{ User.DisplayName }}, your code{% if ProductName != blank %} for {{ ProductName }}{% endif %} is {{ Code }}.",
+            model);
+
+        result.Should().Be("Hi Test User, your code for Arbiter is 123456.");
+
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    public Task ApplyTemplateModelIgnoreCase()
+    {
+        var templateService = Services.GetRequiredService<ITemplateService>();
+
+        var model = new TemplateModel
+        {
+            ProductName = "Arbiter",
+            Code = "123456",
+            User = new TemplateUser { DisplayName = "Test User" },
+        };
+
+        var result = templateService.ApplyTemplate("{{ user.displayName }} {{ productName }} {{ code }}", model);
+
+        result.Should().Be("Test User Arbiter 123456");
+
+        return Task.CompletedTask;
+    }
+
+    private sealed class TemplateModel
+    {
+        public string? ProductName { get; set; }
+        public string? Code { get; set; }
+        public TemplateUser? User { get; set; }
+    }
+
+    private sealed class TemplateUser
+    {
+        public string? DisplayName { get; set; }
+    }
 }

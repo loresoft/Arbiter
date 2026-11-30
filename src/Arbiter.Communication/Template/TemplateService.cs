@@ -15,7 +15,7 @@ namespace Arbiter.Communication.Template;
 /// </remarks>
 public class TemplateService : ITemplateService
 {
-    private readonly ConcurrentDictionary<string, IFluidTemplate> _templateCache = [];
+    private readonly ConcurrentDictionary<string, IFluidTemplate> _templateCache = [with(StringComparer.Ordinal)];
     private readonly FluidParser _fluidParser;
     private readonly IReadOnlyList<ITemplateResolver> _templateResolvers;
     private readonly TemplateOptions _templateOptions;
@@ -64,7 +64,7 @@ public class TemplateService : ITemplateService
         var hash = source.ToXXHash3();
         var template = _templateCache.GetOrAdd(hash, _ => _fluidParser.Parse(source));
 
-        var context = new TemplateContext(model, _templateOptions, allowModelMembers: true);
+        var context = new TemplateContext(model, _templateOptions);
         return template.Render(context);
     }
 
