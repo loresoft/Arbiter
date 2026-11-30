@@ -53,7 +53,7 @@ Add your SendGrid settings to `appsettings.json`:
 
 ### Twilio SMS Configuration
 
-Add your Twilio settings to `appsettings.json`:
+Add your Twilio settings to `appsettings.json` using an Auth Token:
 
 ```json
 {
@@ -61,6 +61,19 @@ Add your Twilio settings to `appsettings.json`:
     "SenderNumber": "+15551234567",
     "UserName": "your-twilio-account-sid",
     "Password": "your-twilio-auth-token"
+  }
+}
+```
+
+Or use an API Key:
+
+```json
+{
+  "Sms": {
+    "SenderNumber": "+15551234567",
+    "UserName": "your-twilio-api-key-sid",
+    "Password": "your-twilio-api-key-secret",
+    "ServiceKey": "your-twilio-account-sid"
   }
 }
 ```
@@ -115,11 +128,20 @@ services.AddTwilioSmsDeliver();
 // Using direct credentials
 services.AddTwilioSmsDeliver("your-account-sid", "your-auth-token");
 
-// With additional configuration
+// With Auth Token configuration
 services.AddTwilioSmsDeliver(options =>
 {
     options.UserName = "your-account-sid";
     options.Password = "your-auth-token";
+    options.SenderNumber = "+15551234567";
+});
+
+// With API Key configuration
+services.AddTwilioSmsDeliver(options =>
+{
+    options.UserName = "your-api-key-sid";
+    options.Password = "your-api-key-secret";
+    options.ServiceKey = "your-account-sid";
     options.SenderNumber = "+15551234567";
 });
 ```
