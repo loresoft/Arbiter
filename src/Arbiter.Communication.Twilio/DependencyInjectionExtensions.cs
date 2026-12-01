@@ -114,7 +114,8 @@ public static class DependencyInjectionExtensions
                 throw new InvalidOperationException($"SendGrid API key is not configured for '{serviceKey}'. Set EmailConfiguration ServiceKey.");
 
             var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName);
-            return new SendGridClient(httpClient, new SendGridClientOptions { ApiKey = apiKey });
+            var clientOptions = new SendGridClientOptions { ApiKey = apiKey };
+            return new SendGridClient(httpClient, clientOptions);
         });
 
         return services.AddKeyedEmailDelivery(

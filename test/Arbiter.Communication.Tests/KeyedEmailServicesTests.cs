@@ -200,16 +200,17 @@ public class KeyedEmailServicesTests
 
     private static ServiceProvider CreateServices(Action<IServiceCollection> configure)
     {
+        var configurationValues = new Dictionary<string, string?>
+        {
+            ["Email:Sales:FromAddress"] = SalesAddress,
+            ["Email:Sales:FromName"] = "Sales Team",
+            ["Email:Sales:ServiceKey"] = "SG.sales",
+            ["Email:Support:FromAddress"] = SupportAddress,
+            ["Email:Support:FromName"] = "Support Team",
+            ["Email:Support:ServiceKey"] = "SG.support",
+        };
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Email:Sales:FromAddress"] = SalesAddress,
-                ["Email:Sales:FromName"] = "Sales Team",
-                ["Email:Sales:ServiceKey"] = "SG.sales",
-                ["Email:Support:FromAddress"] = SupportAddress,
-                ["Email:Support:FromName"] = "Support Team",
-                ["Email:Support:ServiceKey"] = "SG.support",
-            })
+            .AddInMemoryCollection(configurationValues)
             .Build();
 
         var services = new ServiceCollection();
@@ -218,7 +219,8 @@ public class KeyedEmailServicesTests
 
         configure(services);
 
-        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var providerOptions = new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true };
+        return services.BuildServiceProvider(providerOptions);
     }
 
     private sealed record CapturedRequest(Uri? RequestUri, string? Authorization, string Body);
