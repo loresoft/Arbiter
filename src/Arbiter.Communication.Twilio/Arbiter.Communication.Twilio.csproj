@@ -17,4 +17,8 @@
     <ProjectReference Include="..\Arbiter.Communication\Arbiter.Communication.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Arbiter.Communication.Tests" />
+  </ItemGroup>
+
 </Project>

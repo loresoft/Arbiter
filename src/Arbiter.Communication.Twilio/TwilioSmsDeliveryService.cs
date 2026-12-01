@@ -6,37 +6,60 @@ using Arbiter.Communication.Sms;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-using Twilio;
+using Twilio.Clients;
 using Twilio.Rest.Api.V2010.Account;
 using Twilio.Types;
+
+using TwilioHttpClient = Twilio.Http.HttpClient;
 
 namespace Arbiter.Communication.Twilio;
 
 /// <summary>
 /// Provides an implementation of <see cref="ISmsDeliveryService"/> that delivers SMS messages using Twilio.
 /// </summary>
+/// <remarks>
+/// Each instance sends through its own <see cref="ITwilioRestClient"/>, the process wide <c>TwilioClient</c> is not used.
+/// This allows multiple Twilio accounts in one application, see
+/// <see cref="DependencyInjectionExtensions.AddKeyedTwilioSmsDeliver(Microsoft.Extensions.DependencyInjection.IServiceCollection, string, Action{SmsConfiguration}?)"/>.
+/// </remarks>
 public partial class TwilioSmsDeliveryService : ISmsDeliveryService
 {
     private readonly ILogger<TwilioSmsDeliveryService> _logger;
     private readonly IOptions<SmsConfiguration> _options;
+    private readonly ITwilioRestClient _twilioClient;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TwilioSmsDeliveryService"/> class.
-    /// Initializes the Twilio client with credentials from configuration.
+    /// Creates a Twilio client for this instance with credentials from configuration.
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and error messages.</param>
     /// <param name="options">The SMS configuration options, including Twilio credentials and sender number.</param>
+    /// <exception cref="InvalidOperationException">Thrown if the Twilio credentials are not configured.</exception>
     public TwilioSmsDeliveryService(ILogger<TwilioSmsDeliveryService> logger, IOptions<SmsConfiguration> options)
+        : this(logger, options, CreateClient(options?.Value ?? throw new ArgumentNullException(nameof(options))))
     {
-        _logger = logger;
-        _options = options;
-
-        if (string.IsNullOrWhiteSpace(_options.Value.ServiceKey))
-            TwilioClient.Init(_options.Value.UserName, _options.Value.Password);
-        else
-            TwilioClient.Init(_options.Value.UserName, _options.Value.Password, _options.Value.ServiceKey);
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TwilioSmsDeliveryService"/> class using the specified Twilio client.
+    /// </summary>
+    /// <param name="logger">The logger used for diagnostic and error messages.</param>
+    /// <param name="options">
+    /// The SMS configuration options. Only <see cref="SmsConfiguration.SenderNumber"/> is used, the credentials
+    /// of <paramref name="twilioClient"/> are used to send messages.
+    /// </param>
+    /// <param name="twilioClient">The Twilio client used to send messages.</param>
+    public TwilioSmsDeliveryService(ILogger<TwilioSmsDeliveryService> logger, IOptions<SmsConfiguration> options, ITwilioRestClient twilioClient)
+    {
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _twilioClient = twilioClient ?? throw new ArgumentNullException(nameof(twilioClient));
+    }
+
+    /// <summary>
+    /// Gets the Twilio client used to send messages.
+    /// </summary>
+    internal ITwilioRestClient Client => _twilioClient;
 
     /// <summary>
     /// Sends the specified <see cref="SmsMessage"/> asynchronously using Twilio.
@@ -60,7 +83,8 @@ public partial class TwilioSmsDeliveryService : ISmsDeliveryService
                 .CreateAsync(
                     to: new PhoneNumber(message.Recipient),
                     from: new PhoneNumber(senderNumber),
-                    body: message.Message
+                    body: message.Message,
+                    client: _twilioClient
                 )
                 .ConfigureAwait(false);
 
@@ -77,6 +101,30 @@ public partial class TwilioSmsDeliveryService : ISmsDeliveryService
             LogSendError(_logger, ex, message.Recipient, ex.Message);
             return SmsResult.Fail("An error occurred while sending the SMS", ex);
         }
+    }
+
+    /// <summary>
+    /// Creates a Twilio client with the credentials from the specified configuration.
+    /// </summary>
+    /// <remarks>
+    /// Auth Token: <see cref="SmsConfiguration.UserName"/> = Account SID, <see cref="SmsConfiguration.Password"/> = Auth Token.
+    /// API Key: <see cref="SmsConfiguration.UserName"/> = API Key SID, <see cref="SmsConfiguration.Password"/> = API Key Secret,
+    /// <see cref="SmsConfiguration.ServiceKey"/> = Account SID.
+    /// </remarks>
+    internal static TwilioRestClient CreateClient(SmsConfiguration configuration, TwilioHttpClient? httpClient = null)
+    {
+        if (string.IsNullOrEmpty(configuration.UserName) || string.IsNullOrEmpty(configuration.Password))
+            throw new InvalidOperationException("Twilio credentials are not configured. Set SmsConfiguration UserName and Password.");
+
+        var accountSid = string.IsNullOrWhiteSpace(configuration.ServiceKey)
+            ? null
+            : configuration.ServiceKey;
+
+        return new TwilioRestClient(
+            username: configuration.UserName,
+            password: configuration.Password,
+            accountSid: accountSid,
+            httpClient: httpClient);
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Sending SMS to '{Recipient}' from '{Sender}' with message '{Message}' using Twilio")]

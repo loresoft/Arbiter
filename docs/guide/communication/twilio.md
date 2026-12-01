@@ -153,6 +153,96 @@ services.AddSendGridEmailDeliver();
 services.AddTwilioSmsDeliver();
 ```
 
+### Multiple Twilio Accounts
+
+Each `TwilioSmsDeliveryService` sends with its own Twilio client, so an application can send from more than one Twilio account, for example one per region.
+Register keyed SMS services with `AddKeyedTwilioSmsDeliver`. Each key is bound from the `Sms:{key}` configuration section.
+
+```json
+{
+  "Sms": {
+    "US": {
+      "SenderNumber": "+15551234567",
+      "UserName": "your-us-account-sid",
+      "Password": "your-us-auth-token"
+    },
+    "MX": {
+      "SenderNumber": "+15557654321",
+      "UserName": "your-mx-account-sid",
+      "Password": "your-mx-auth-token"
+    }
+  }
+}
+```
+
+```csharp
+services.AddKeyedTwilioSmsDeliver("US");
+services.AddKeyedTwilioSmsDeliver("MX");
+
+// override configuration for a key
+services.AddKeyedTwilioSmsDeliver("CA", options => options.SenderNumber = "+15550001111");
+```
+
+Resolve the `ISmsTemplateService` for an account by its key:
+
+```csharp
+public class ReceiptService(
+    [FromKeyedServices("US")] ISmsTemplateService unitedStatesSms,
+    [FromKeyedServices("MX")] ISmsTemplateService mexicoSms)
+{
+    public Task<SmsResult> SendMexicoReceipt(Receipt receipt, string phoneNumber)
+        => mexicoSms.Send("receipt", receipt, phoneNumber);
+}
+```
+
+Keyed services are independent of the default `ISmsTemplateService` registered with `AddTwilioSmsDeliver`, both can be used in the same application.
+Other delivery services can be keyed with `AddKeyedSmsDeliver`, the factory receives the `SmsConfiguration` options for the key:
+
+```csharp
+services.AddKeyedSmsDeliver("test", (serviceProvider, options) => new MemorySmsDeliverService());
+```
+
+### Multiple SendGrid Accounts
+
+Register keyed email services with `AddKeyedSendGridEmailDeliver` to send with more than one SendGrid API key or sender.
+Each key is bound from the `Email:{key}` configuration section.
+
+```json
+{
+  "Email": {
+    "Sales": {
+      "FromAddress": "sales@yourdomain.com",
+      "FromName": "Sales Team",
+      "ServiceKey": "SG.your-sales-api-key"
+    },
+    "Support": {
+      "FromAddress": "support@yourdomain.com",
+      "FromName": "Support Team",
+      "ServiceKey": "SG.your-support-api-key"
+    }
+  }
+}
+```
+
+```csharp
+services.AddKeyedSendGridEmailDeliver("Sales");
+services.AddKeyedSendGridEmailDeliver("Support");
+
+public class InvoiceService([FromKeyedServices("Sales")] IEmailTemplateService emailService)
+{
+    public Task<EmailResult> SendInvoice(Invoice invoice, EmailRecipients recipients)
+        => emailService.Send("invoice", invoice, recipients);
+}
+```
+
+Each key has its own `ISendGridClient`, resolvable with `[FromKeyedServices("Sales")] ISendGridClient`, using the named `HttpClient` `SendGrid:{key}`.
+Customize the `HttpClient` for a key with `services.AddHttpClient("SendGrid:Sales")`.
+Other email delivery services can be keyed with `AddKeyedEmailDelivery`, the factory receives the `EmailConfiguration` options for the key:
+
+```csharp
+services.AddKeyedEmailDelivery("test", (serviceProvider, options) => new MemoryEmailDeliverService());
+```
+
 ## Usage Examples
 
 ### Sending Emails via SendGrid
