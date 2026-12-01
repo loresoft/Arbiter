@@ -124,16 +124,17 @@ public class KeyedSmsServicesTests
 
     private static ServiceProvider CreateServices(Action<IServiceCollection> configure)
     {
+        var configurationValues = new Dictionary<string, string?>
+        {
+            ["Sms:US:SenderNumber"] = UnitedStatesSender,
+            ["Sms:US:UserName"] = "ACunitedstates",
+            ["Sms:US:Password"] = "us-auth-token",
+            ["Sms:MX:SenderNumber"] = MexicoSender,
+            ["Sms:MX:UserName"] = "ACmexico",
+            ["Sms:MX:Password"] = "mx-auth-token",
+        };
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Sms:US:SenderNumber"] = UnitedStatesSender,
-                ["Sms:US:UserName"] = "ACunitedstates",
-                ["Sms:US:Password"] = "us-auth-token",
-                ["Sms:MX:SenderNumber"] = MexicoSender,
-                ["Sms:MX:UserName"] = "ACmexico",
-                ["Sms:MX:Password"] = "mx-auth-token",
-            })
+            .AddInMemoryCollection(configurationValues)
             .Build();
 
         var services = new ServiceCollection();
@@ -142,6 +143,7 @@ public class KeyedSmsServicesTests
 
         configure(services);
 
-        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var providerOptions = new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true };
+        return services.BuildServiceProvider(providerOptions);
     }
 }
