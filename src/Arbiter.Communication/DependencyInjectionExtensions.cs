@@ -8,6 +8,8 @@ using Fluid;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Arbiter.Communication;
 
@@ -56,7 +58,10 @@ public static class DependencyInjectionExtensions
     /// <param name="resourceNameFormat">The format string for resource names, e.g., <c>"Namespace.Templates.{0}.yaml"</c>.</param>
     /// <param name="priority">The resolver priority. Lower values are processed first. Defaults to 9999.</param>
     /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
-    public static IServiceCollection AddTemplateResourceResolver<T>(this IServiceCollection services, string resourceNameFormat, int priority = 9999)
+    public static IServiceCollection AddTemplateResourceResolver<T>(
+        this IServiceCollection services,
+        string resourceNameFormat,
+        int priority = 9999)
         => services.AddTemplateResourceResolver(typeof(T).Assembly, resourceNameFormat, priority);
 
     /// <summary>
@@ -67,8 +72,13 @@ public static class DependencyInjectionExtensions
     /// <param name="resourceNameFormat">The format string for resource names, e.g., <c>"Namespace.Templates.{0}.yaml"</c>.</param>
     /// <param name="priority">The resolver priority. Lower values are processed first. Defaults to 9999.</param>
     /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
-    public static IServiceCollection AddTemplateResourceResolver(this IServiceCollection services, Assembly assembly, string resourceNameFormat, int priority = 9999)
+    public static IServiceCollection AddTemplateResourceResolver(
+        this IServiceCollection services,
+        Assembly assembly,
+        string resourceNameFormat,
+        int priority = 9999)
         => services.AddSingleton<ITemplateResolver>(_ => new TemplateResourceResolver(assembly, resourceNameFormat, priority));
+
 
     /// <summary>
     /// Registers core email services, including template and email template services, with the dependency injection container.
@@ -100,6 +110,7 @@ public static class DependencyInjectionExtensions
 
         return services;
     }
+
 
     /// <summary>
     /// Registers a custom email delivery service implementation with the dependency injection container.
@@ -155,6 +166,95 @@ public static class DependencyInjectionExtensions
     }
 
     /// <summary>
+    /// Registers a keyed <see cref="IEmailTemplateService"/> that uses its own <see cref="EmailConfiguration"/> and the
+    /// <see cref="IEmailDeliveryService"/> registered with the same <paramref name="serviceKey"/>.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
+    /// <param name="serviceKey">
+    /// The key of the email services. The <see cref="EmailConfiguration"/> is a named option with this name,
+    /// bound from the <c>Email:{serviceKey}</c> configuration section.
+    /// </param>
+    /// <param name="configureOptions">
+    /// An optional delegate to configure the <see cref="EmailConfiguration"/> options for this <paramref name="serviceKey"/>.
+    /// </param>
+    /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
+    /// <remarks>
+    /// Use keyed email services to send from more than one account or sender.
+    /// Resolve with <c>[FromKeyedServices("key")] IEmailTemplateService</c> or
+    /// <see cref="ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService{T}(IServiceProvider, object?)"/>.
+    /// A keyed <see cref="IEmailDeliveryService"/> must also be registered, see
+    /// <see cref="AddKeyedEmailDelivery(IServiceCollection, string, Func{IServiceProvider, IOptions{EmailConfiguration}, IEmailDeliveryService}, Action{EmailConfiguration}?)"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="services"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="serviceKey"/> is <see langword="null"/> or empty.</exception>
+    public static IServiceCollection AddKeyedEmailServices(
+        this IServiceCollection services,
+        string serviceKey,
+        Action<EmailConfiguration>? configureOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrEmpty(serviceKey);
+
+        services
+            .AddOptions<EmailConfiguration>(serviceKey)
+            .BindConfiguration($"{EmailConfiguration.ConfigurationName}:{serviceKey}");
+
+        if (configureOptions != null)
+            services.PostConfigure(serviceKey, configureOptions);
+
+        services.AddTemplateServices();
+
+        services
+            .TryAddKeyedSingleton<IEmailTemplateService>(serviceKey, (sp, _) =>
+                new EmailTemplateService(
+                    logger: sp.GetRequiredService<ILogger<EmailTemplateService>>(),
+                    options: GetEmailOptions(sp, serviceKey),
+                    templateService: sp.GetRequiredService<ITemplateService>(),
+                    deliveryService: sp.GetRequiredKeyedService<IEmailDeliveryService>(serviceKey)
+                )
+            );
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a keyed email delivery service created by a factory, along with a keyed <see cref="IEmailTemplateService"/>
+    /// that uses it.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
+    /// <param name="serviceKey">
+    /// The key of the email services. The <see cref="EmailConfiguration"/> is a named option with this name,
+    /// bound from the <c>Email:{serviceKey}</c> configuration section.
+    /// </param>
+    /// <param name="factory">
+    /// A factory function to create the <see cref="IEmailDeliveryService"/> instance from the
+    /// <see cref="EmailConfiguration"/> options of this <paramref name="serviceKey"/>.
+    /// </param>
+    /// <param name="configureOptions">
+    /// An optional delegate to configure the <see cref="EmailConfiguration"/> options for this <paramref name="serviceKey"/>.
+    /// </param>
+    /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="services"/> or <paramref name="factory"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="serviceKey"/> is <see langword="null"/> or empty.</exception>
+    public static IServiceCollection AddKeyedEmailDelivery(
+        this IServiceCollection services,
+        string serviceKey,
+        Func<IServiceProvider, IOptions<EmailConfiguration>, IEmailDeliveryService> factory,
+        Action<EmailConfiguration>? configureOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrEmpty(serviceKey);
+        ArgumentNullException.ThrowIfNull(factory);
+
+        services.AddKeyedEmailServices(serviceKey, configureOptions);
+
+        services.TryAddKeyedSingleton(serviceKey, (sp, _) => factory(sp, GetEmailOptions(sp, serviceKey)));
+
+        return services;
+    }
+
+
+    /// <summary>
     /// Registers the default SMTP email delivery service with the dependency injection container.
     /// </summary>
     /// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
@@ -177,6 +277,48 @@ public static class DependencyInjectionExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// Registers a keyed SMTP email delivery service and keyed <see cref="IEmailTemplateService"/> in the dependency injection container.
+    /// Each <paramref name="serviceKey"/> sends with its own SMTP configuration and sender.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
+    /// <param name="serviceKey">
+    /// The key of the email services. The <see cref="EmailConfiguration"/> is a named option with this name,
+    /// bound from the <c>Email:{serviceKey}</c> configuration section.
+    /// </param>
+    /// <param name="configureOptions">
+    /// An optional delegate to configure the <see cref="EmailConfiguration"/> options for this <paramref name="serviceKey"/>,
+    /// such as sender information and SMTP server credentials.
+    /// </param>
+    /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// services.AddKeyedSmtpEmailDeliver("Sales");
+    /// services.AddKeyedSmtpEmailDeliver("Support");
+    ///
+    /// public class InvoiceService([FromKeyedServices("Sales")] IEmailTemplateService emailService) { }
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="services"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="serviceKey"/> is <see langword="null"/> or empty.</exception>
+    public static IServiceCollection AddKeyedSmtpEmailDeliver(
+        this IServiceCollection services,
+        string serviceKey,
+        Action<EmailConfiguration>? configureOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrEmpty(serviceKey);
+
+        return services.AddKeyedEmailDelivery(
+            serviceKey: serviceKey,
+            factory: (sp, options) => new SmtpEmailDeliveryService(
+                logger: sp.GetRequiredService<ILogger<SmtpEmailDeliveryService>>(),
+                emailOptions: options
+            ),
+            configureOptions: configureOptions);
+    }
+
 
     /// <summary>
     /// Registers core SMS services, including template services, with the dependency injection container.
@@ -205,6 +347,7 @@ public static class DependencyInjectionExtensions
 
         return services;
     }
+
 
     /// <summary>
     /// Registers a custom SMS delivery service implementation with the dependency injection container.
@@ -256,5 +399,106 @@ public static class DependencyInjectionExtensions
         services.TryAddSingleton(factory);
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers a keyed <see cref="ISmsTemplateService"/> that uses its own <see cref="SmsConfiguration"/> and the
+    /// <see cref="ISmsDeliveryService"/> registered with the same <paramref name="serviceKey"/>.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
+    /// <param name="serviceKey">
+    /// The key of the SMS services. The <see cref="SmsConfiguration"/> is a named option with this name,
+    /// bound from the <c>Sms:{serviceKey}</c> configuration section.
+    /// </param>
+    /// <param name="configureOptions">
+    /// An optional delegate to configure the <see cref="SmsConfiguration"/> options for this <paramref name="serviceKey"/>.
+    /// </param>
+    /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
+    /// <remarks>
+    /// Use keyed SMS services to send from more than one account, for example one per region.
+    /// Resolve with <c>[FromKeyedServices("key")] ISmsTemplateService</c> or
+    /// <see cref="ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService{T}(IServiceProvider, object?)"/>.
+    /// A keyed <see cref="ISmsDeliveryService"/> must also be registered, see
+    /// <see cref="AddKeyedSmsDeliver(IServiceCollection, string, Func{IServiceProvider, IOptions{SmsConfiguration}, ISmsDeliveryService}, Action{SmsConfiguration}?)"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="services"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="serviceKey"/> is <see langword="null"/> or empty.</exception>
+    public static IServiceCollection AddKeyedSmsServices(
+        this IServiceCollection services,
+        string serviceKey,
+        Action<SmsConfiguration>? configureOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrEmpty(serviceKey);
+
+        services
+            .AddOptions<SmsConfiguration>(serviceKey)
+            .BindConfiguration($"{SmsConfiguration.ConfigurationName}:{serviceKey}");
+
+        if (configureOptions != null)
+            services.PostConfigure(serviceKey, configureOptions);
+
+        services.AddTemplateServices();
+
+        services
+            .TryAddKeyedSingleton<ISmsTemplateService>(serviceKey, (sp, _) =>
+                new SmsTemplateService(
+                    logger: sp.GetRequiredService<ILogger<SmsTemplateService>>(),
+                    options: GetSmsOptions(sp, serviceKey),
+                    templateService: sp.GetRequiredService<ITemplateService>(),
+                    deliveryService: sp.GetRequiredKeyedService<ISmsDeliveryService>(serviceKey)
+                )
+            );
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a keyed SMS delivery service created by a factory, along with a keyed <see cref="ISmsTemplateService"/>
+    /// that uses it.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
+    /// <param name="serviceKey">
+    /// The key of the SMS services. The <see cref="SmsConfiguration"/> is a named option with this name,
+    /// bound from the <c>Sms:{serviceKey}</c> configuration section.
+    /// </param>
+    /// <param name="factory">
+    /// A factory function to create the <see cref="ISmsDeliveryService"/> instance from the
+    /// <see cref="SmsConfiguration"/> options of this <paramref name="serviceKey"/>.
+    /// </param>
+    /// <param name="configureOptions">
+    /// An optional delegate to configure the <see cref="SmsConfiguration"/> options for this <paramref name="serviceKey"/>.
+    /// </param>
+    /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown if <paramref name="services"/> or <paramref name="factory"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="serviceKey"/> is <see langword="null"/> or empty.</exception>
+    public static IServiceCollection AddKeyedSmsDeliver(
+        this IServiceCollection services,
+        string serviceKey,
+        Func<IServiceProvider, IOptions<SmsConfiguration>, ISmsDeliveryService> factory,
+        Action<SmsConfiguration>? configureOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrEmpty(serviceKey);
+        ArgumentNullException.ThrowIfNull(factory);
+
+        services.AddKeyedSmsServices(serviceKey, configureOptions);
+
+        services.TryAddKeyedSingleton(serviceKey, (sp, _) => factory(sp, GetSmsOptions(sp, serviceKey)));
+
+        return services;
+    }
+
+
+    private static OptionsWrapper<EmailConfiguration> GetEmailOptions(IServiceProvider serviceProvider, string serviceKey)
+    {
+        var optionsMonitor = serviceProvider.GetRequiredService<IOptionsMonitor<EmailConfiguration>>();
+        return new OptionsWrapper<EmailConfiguration>(optionsMonitor.Get(serviceKey));
+    }
+
+    private static OptionsWrapper<SmsConfiguration> GetSmsOptions(IServiceProvider serviceProvider, string serviceKey)
+    {
+        var optionsMonitor = serviceProvider.GetRequiredService<IOptionsMonitor<SmsConfiguration>>();
+        return new OptionsWrapper<SmsConfiguration>(optionsMonitor.Get(serviceKey));
     }
 }
