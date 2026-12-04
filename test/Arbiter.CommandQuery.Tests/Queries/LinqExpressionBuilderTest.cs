@@ -302,6 +302,46 @@ public class LinqExpressionBuilderTest
     }
 
     [Test]
+    public void FilterNotIn()
+    {
+        var entityFilter = new EntityFilter
+        {
+            Name = "Name",
+            Operator = FilterOperators.NotIn,
+            Value = new[] { "Test", "Tester" }
+        };
+        var builder = new LinqExpressionBuilder();
+        builder.Build(entityFilter);
+
+        builder.Expression.Should().NotBeEmpty();
+        builder.Expression.Should().Be("!(it.Name in @0)");
+
+        builder.Parameters.Count.Should().Be(1);
+        builder.Parameters[0].Should().BeOfType<string[]>();
+    }
+
+    [Test]
+    public void FilterKeyNotIn()
+    {
+        var entityFilter = new EntityFilter
+        {
+            Name = "Attributes",
+            Key = "Name",
+            Operator = FilterOperators.NotIn,
+            Value = new[] { "Test", "Tester" }
+        };
+        var builder = new LinqExpressionBuilder();
+        builder.Build(entityFilter);
+
+        builder.Expression.Should().NotBeEmpty();
+        builder.Expression.Should().Be("!(it.Attributes[@0] in @1)");
+
+        builder.Parameters.Count.Should().Be(2);
+        builder.Parameters[0].Should().Be("Name");
+        builder.Parameters[1].Should().BeOfType<string[]>();
+    }
+
+    [Test]
     public void FilterNotContains()
     {
         var entityFilter = new EntityFilter

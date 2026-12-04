@@ -98,7 +98,7 @@ Because the dispatcher endpoint accepts requests for any registered handler type
 X-Message-Request-Type: Arbiter.CommandQuery.Queries.EntityIdentifierQuery`2[[System.Int32, ...],[Tracker.Domain.UserReadModel, ...]], Arbiter.CommandQuery
 ```
 
-The server resolves this value using `Type.GetType(requestTypeName)`. If the header is missing, empty, or references an unknown type, the endpoint returns HTTP 400 with a Problem Details body.
+The server resolves this value using `Type.GetType(requestTypeName)`. If the header is missing, empty, references an unknown type, or names a type that is not a concrete `IRequest`, the endpoint returns HTTP 400 with a Problem Details body. The type is checked before the body is read, so a client cannot make the server create an arbitrary type.
 
 > **Note:** The `X-Message-Request-Type` header is set automatically by `JsonDispatcher` and `MessagePackDispatcher`. Application code does not need to set it manually. See [Client](client.md) for details.
 
@@ -131,6 +131,28 @@ app.MapDispatcherService().RequireAuthorization();
 app.MapDispatcherService().RequireAuthorization("RequireAdminRole");
 ```
 
+### Types in `object` members
+
+A MessagePack value in an `object`, interface or abstract member, such as `EntityFilter.Value`, carries its type name, and the server creates that type. Only these types are created:
+
+- primitives, `string`, `decimal`, `Guid`, date and time types, and enums
+- arrays, `Nullable<T>` and framework collections, such as `List<T>` and `Dictionary<TKey, TValue>`, of allowed types
+- types annotated with `[MessagePackObject]`
+- types declared in an assembly that references Arbiter.CommandQuery, the application's own models
+
+Any other type fails with `Deserialization of type '...' is not allowed` and HTTP 400. Allow more types with `MessagePackDefaults.CreateFormatterFactory`, on both the client and the server:
+
+```csharp
+services.AddMessagePackOptions(options => options with
+{
+    Resolver = new MessagePackFormatterResolver(MessagePackDefaults.CreateFormatterFactory(type => type == typeof(Instant)))
+    {
+        ValidateNullableAnnotations = false,
+        ValidateRequiredMembers = false,
+    },
+});
+```
+
 ### Principal injection
 
 Requests that implement `IRequestPrincipal` automatically receive the current `ClaimsPrincipal` from the HTTP context. This means server-side handler logic—audit field population, tenant filtering, soft-delete visibility—behaves identically to a direct mediator call from a controller or minimal API endpoint.
@@ -156,7 +178,9 @@ All errors are returned as RFC 7807 Problem Details responses. The format (JSON 
 | :--- | :--- | :--- |
 | Missing `X-Message-Request-Type` header | 400 | `"Missing X-Message-Request-Type header"` |
 | Unknown type name in header | 400 | `"Unable to resolve request type: <name>"` |
+| Type in header is not a concrete `IRequest` | 400 | `"Unsupported request type: <name>"` |
 | Deserialization failure | 400 | `"Failed to deserialize request of type: <name>"` |
+| Type in an `object` member is not allowed | 400 | `"Deserialization of type '<name>' is not allowed. ..."` |
 | `DomainException` in handler | Configured status code | Exception message |
 | Unhandled exception | 500 | Exception message |
 
@@ -172,20 +196,50 @@ Both `JsonDispatcher` and `MessagePackDispatcher` prefer HTTP/2 by default (`Htt
 
 ### Response compression
 
-Enable response compression in the host application to reduce payload sizes over the wire, especially for JSON responses:
+MessagePack payloads are not compressed by the serializer. MessagePack v4 moved LZ4 and Zstandard compression to native libraries that have no prebuilt WebAssembly build, and the .NET Zstandard codec is not supported in the browser. Use HTTP response compression instead.
+
+Both ends are set up for it:
+
+- `AddDispatcherService` adds `application/x-msgpack` to `ResponseCompressionOptions.MimeTypes`. The default and configured MIME types are kept, and the order of `AddDispatcherService` and `AddResponseCompression` does not matter.
+- In the browser, the fetch API asks for compressed responses and decompresses them, with no code in the WASM client.
+- Outside the browser, `AddMessagePackDispatcher` and `AddJsonDispatcher` set `AutomaticDecompression` on the HTTP client's primary handler.
+
+The host enables the middleware:
 
 ```csharp
-builder.Services.AddResponseCompression(options =>
-{
-    options.EnableForHttps = true;
-    options.Providers.Add<BrotliCompressionProvider>();
-    options.Providers.Add<GzipCompressionProvider>();
-});
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+builder.Services.AddDispatcherService();
 
 // ...
 
-app.UseResponseCompression();
+var app = builder.Build();
+
+app.UseResponseCompression(); // before MapDispatcherService
 ```
+
+Leave `Providers` empty to use the middleware's default providers, which include Zstandard on .NET 11 as well as Brotli and gzip. Adding a provider replaces the defaults. For a 500 row paged result, the response went from 54 KB to 3.6 KB with Zstandard, or 6.6 KB with Brotli.
+
+Notes:
+
+- Only responses are compressed. Browsers do not compress request bodies, dispatcher requests are usually small.
+- `EnableForHttps` compresses responses over HTTPS. Compressing a response that contains both a secret and data an attacker controls can expose the secret through the compressed size (BREACH). Review this for your responses, see [Compression with HTTPS](https://learn.microsoft.com/aspnet/core/performance/response-compression#compression-with-https).
+- To keep MessagePack responses uncompressed while compressing others, exclude the type; `ExcludedMimeTypes` takes precedence:
+
+  ```csharp
+  builder.Services.AddResponseCompression(options =>
+  {
+      options.EnableForHttps = true;
+      options.ExcludedMimeTypes = [MessagePackDefaults.MessagePackContentType];
+  });
+  ```
+
+- A client handler configured after `AddMessagePackDispatcher` or `AddJsonDispatcher` can change or turn off decompression:
+
+  ```csharp
+  services
+      .AddMessagePackDispatcher((sp, client) => client.BaseAddress = new Uri("https://localhost:5001/"))
+      .ConfigurePrimaryHttpMessageHandler((handler, _) => ((SocketsHttpHandler)handler).AutomaticDecompression = DecompressionMethods.None);
+  ```
 
 ## Logging and diagnostics
 

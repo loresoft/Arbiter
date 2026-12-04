@@ -1,9 +1,11 @@
 using Arbiter.CommandQuery;
 
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Arbiter.Dispatcher.Server;
 
@@ -17,6 +19,12 @@ public static class DispatcherServiceExtensions
     /// </summary>
     /// <param name="services">The service collection to add services to.</param>
     /// <returns>The service collection for chaining.</returns>
+    /// <remarks>
+    /// Adds the MessagePack content type to <see cref="ResponseCompressionOptions.MimeTypes"/>, keeping the default and
+    /// configured types, so MessagePack responses are compressed when the application uses the response compression
+    /// middleware (<c>AddResponseCompression</c> and <c>UseResponseCompression</c>). To opt out, add
+    /// <see cref="MessagePackDefaults.MessagePackContentType"/> to <see cref="ResponseCompressionOptions.ExcludedMimeTypes"/>.
+    /// </remarks>
     public static IServiceCollection AddDispatcherService(this IServiceCollection services)
     {
         // Register the DispatcherService itself
@@ -24,6 +32,9 @@ public static class DispatcherServiceExtensions
 
         // MessagePack Serializer Options Registration
         services.AddMessagePackOptions();
+
+        // Compress MessagePack responses when the application uses the response compression middleware
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<ResponseCompressionOptions>, DispatcherResponseCompressionSetup>());
 
         return services;
     }

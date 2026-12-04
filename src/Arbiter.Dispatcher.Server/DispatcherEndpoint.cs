@@ -189,8 +189,26 @@ public partial class DispatcherEndpoint
             return null;
         }
 
+        // The header is client input, only create types the mediator can dispatch
+        if (!IsRequestType(requestType))
+        {
+            LogUnsupportedRequestType(_logger, requestTypeName);
+            message = $"Unsupported request type: {requestTypeName}";
+            return null;
+        }
+
         return requestType;
     }
+
+    /// <summary>
+    /// Determines whether the type is a concrete request type that the mediator can dispatch.
+    /// </summary>
+    /// <param name="type">The type resolved from the request type header.</param>
+    /// <returns><see langword="true"/> if the type is a concrete <see cref="IRequest"/>; otherwise, <see langword="false"/>.</returns>
+    private static bool IsRequestType(Type type)
+        => !type.IsAbstract
+        && !type.ContainsGenericParameters
+        && typeof(IRequest).IsAssignableFrom(type);
 
 
     /// <summary>
@@ -269,6 +287,9 @@ public partial class DispatcherEndpoint
 
     [LoggerMessage(LogLevel.Warning, "Unable to resolve request type: {requestType}")]
     private static partial void LogUnableToResolveRequestType(ILogger logger, string requestType);
+
+    [LoggerMessage(LogLevel.Warning, "Unsupported request type: {requestType}")]
+    private static partial void LogUnsupportedRequestType(ILogger logger, string requestType);
 
     [LoggerMessage(LogLevel.Error, "Error {methodName}: {errorMessage}")]
     private static partial void LogError(ILogger logger, Exception exception, string methodName, string errorMessage);

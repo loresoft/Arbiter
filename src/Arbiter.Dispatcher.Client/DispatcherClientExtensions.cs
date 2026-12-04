@@ -24,20 +24,24 @@ public static class DispatcherClientExtensions
     /// <remarks>
     /// This overload allows configuration of the HTTP client using both the service provider and HTTP client instance.
     /// The HTTP client is configured to use HTTP/2 by default with a fallback policy.
+    /// Outside the browser, the primary handler accepts compressed responses (<see cref="DecompressionMethods.All"/>),
+    /// so the server can compress MessagePack responses. In the browser, the fetch API handles compression itself.
     /// </remarks>
     public static IHttpClientBuilder AddMessagePackDispatcher(this IServiceCollection services, Action<IServiceProvider, HttpClient> configureClient)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddMessagePackDispatcher();
-        return services.AddHttpClient<MessagePackDispatcher>((sp, client) =>
-        {
-            // Set HTTP/2 by default
-            client.DefaultRequestVersion = HttpVersion.Version20;
-            client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+        return services
+            .AddHttpClient<MessagePackDispatcher>((sp, client) =>
+            {
+                // Set HTTP/2 by default
+                client.DefaultRequestVersion = HttpVersion.Version20;
+                client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
 
-            configureClient(sp, client);
-        });
+                configureClient(sp, client);
+            })
+            .ConfigureAutomaticDecompression();
     }
 
     /// <summary>
@@ -50,20 +54,24 @@ public static class DispatcherClientExtensions
     /// <remarks>
     /// This overload allows configuration of the HTTP client using the HTTP client instance only.
     /// The HTTP client is configured to use HTTP/2 by default with a fallback policy.
+    /// Outside the browser, the primary handler accepts compressed responses (<see cref="DecompressionMethods.All"/>),
+    /// so the server can compress MessagePack responses. In the browser, the fetch API handles compression itself.
     /// </remarks>
     public static IHttpClientBuilder AddMessagePackDispatcher(this IServiceCollection services, Action<HttpClient> configureClient)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddMessagePackDispatcher();
-        return services.AddHttpClient<MessagePackDispatcher>(client =>
-        {
-            // Set HTTP/2 by default
-            client.DefaultRequestVersion = HttpVersion.Version20;
-            client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+        return services
+            .AddHttpClient<MessagePackDispatcher>(client =>
+            {
+                // Set HTTP/2 by default
+                client.DefaultRequestVersion = HttpVersion.Version20;
+                client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
 
-            configureClient(client);
-        });
+                configureClient(client);
+            })
+            .ConfigureAutomaticDecompression();
     }
 
     /// <summary>
@@ -109,20 +117,24 @@ public static class DispatcherClientExtensions
     /// <remarks>
     /// This overload allows configuration of the HTTP client using both the service provider and HTTP client instance.
     /// The HTTP client is configured to use HTTP/2 by default with a fallback policy.
+    /// Outside the browser, the primary handler accepts compressed responses (<see cref="DecompressionMethods.All"/>),
+    /// so the server can compress JSON responses. In the browser, the fetch API handles compression itself.
     /// </remarks>
     public static IHttpClientBuilder AddJsonDispatcher(this IServiceCollection services, Action<IServiceProvider, HttpClient> configureClient)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddJsonDispatcher();
-        return services.AddHttpClient<JsonDispatcher>((sp, client) =>
-        {
-            // Set HTTP/2 by default
-            client.DefaultRequestVersion = HttpVersion.Version20;
-            client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+        return services
+            .AddHttpClient<JsonDispatcher>((sp, client) =>
+            {
+                // Set HTTP/2 by default
+                client.DefaultRequestVersion = HttpVersion.Version20;
+                client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
 
-            configureClient(sp, client);
-        });
+                configureClient(sp, client);
+            })
+            .ConfigureAutomaticDecompression();
     }
 
     /// <summary>
@@ -135,20 +147,24 @@ public static class DispatcherClientExtensions
     /// <remarks>
     /// This overload allows configuration of the HTTP client using the HTTP client instance only.
     /// The HTTP client is configured to use HTTP/2 by default with a fallback policy.
+    /// Outside the browser, the primary handler accepts compressed responses (<see cref="DecompressionMethods.All"/>),
+    /// so the server can compress JSON responses. In the browser, the fetch API handles compression itself.
     /// </remarks>
     public static IHttpClientBuilder AddJsonDispatcher(this IServiceCollection services, Action<HttpClient> configureClient)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddJsonDispatcher();
-        return services.AddHttpClient<JsonDispatcher>(client =>
-        {
-            // Set HTTP/2 by default
-            client.DefaultRequestVersion = HttpVersion.Version20;
-            client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+        return services
+            .AddHttpClient<JsonDispatcher>(client =>
+            {
+                // Set HTTP/2 by default
+                client.DefaultRequestVersion = HttpVersion.Version20;
+                client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
 
-            configureClient(client);
-        });
+                configureClient(client);
+            })
+            .ConfigureAutomaticDecompression();
     }
 
     /// <summary>
@@ -232,5 +248,26 @@ public static class DispatcherClientExtensions
         services.TryAdd(ServiceDescriptor.Scoped(typeof(ModelStateEditor<,,>), typeof(ModelStateEditor<,,>)));
 
         return services;
+    }
+
+    private static IHttpClientBuilder ConfigureAutomaticDecompression(this IHttpClientBuilder builder)
+    {
+        // configure the existing primary handler instead of replacing it, so other handler settings still apply
+        return builder.ConfigurePrimaryHttpMessageHandler((handler, _) =>
+        {
+            // the browser fetch API negotiates and decompresses responses itself, its handler does not support the setting
+            if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
+                return;
+
+            switch (handler)
+            {
+                case SocketsHttpHandler socketsHandler:
+                    socketsHandler.AutomaticDecompression = DecompressionMethods.All;
+                    break;
+                case HttpClientHandler clientHandler when clientHandler.SupportsAutomaticDecompression:
+                    clientHandler.AutomaticDecompression = DecompressionMethods.All;
+                    break;
+            }
+        });
     }
 }

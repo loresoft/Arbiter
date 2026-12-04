@@ -58,6 +58,8 @@ services
 
 Both overloads return `IHttpClientBuilder`, allowing additional message handlers to be chained.
 
+Outside the browser, `AddMessagePackDispatcher` and `AddJsonDispatcher` set `AutomaticDecompression` on the primary handler, so the client accepts compressed responses. In the browser, the fetch API handles compression itself. See [Response compression](server.md#response-compression) for the server side.
+
 ### WASM — JSON dispatcher
 
 Use `AddJsonDispatcher` when MessagePack is not available or not preferred:

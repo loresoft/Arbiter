@@ -320,14 +320,18 @@ public class LinqExpressionBuilder
         var value = filter.Value;
         int index = parameters.Count;
 
+        // negation must wrap the whole membership test, '!it.Field in @0' parses as '(!it.Field) in @0'
         var negation = filter.Operator == FilterOperators.NotIn;
         if (negation)
-            builder.Append('!');
+            builder.Append("!(");
 
         builder
             .Append(field)
             .Append(" in @")
             .Append(index);
+
+        if (negation)
+            builder.Append(')');
 
         parameters.Add(value);
     }

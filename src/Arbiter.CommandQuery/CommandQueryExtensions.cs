@@ -174,19 +174,55 @@ public static class CommandQueryExtensions
     /// Adds MessagePack options to the service collection.
     /// </summary>
     /// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
-    /// <param name="configure">An optional action to configure the MessagePack serializer options.</param>
+    /// <param name="configure">
+    /// An optional function that receives <see cref="MessagePackDefaults.DefaultSerializerOptions"/> and returns the options to register.
+    /// MessagePack options are immutable, use a <see langword="with"/> expression to return a modified copy.
+    /// </param>
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
+    /// <remarks>
+    /// <para>
+    /// Without <paramref name="configure"/>, the default options are registered only when no options are registered yet.
+    /// With <paramref name="configure"/>, the returned options replace any registered options, so the call can be made before or
+    /// after methods that register the defaults, such as <c>AddDispatcherService</c> or <c>AddMessagePackDispatcher</c>.
+    /// </para>
+    /// <para>
+    /// The client and server must use compatible options, both ends of the dispatcher read and write with the same settings.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// // raise the size limit for buffered stream reads
+    /// services.AddMessagePackOptions(options => options with { MaxBufferedMessageSize = 128 * 1024 * 1024 });
+    ///
+    /// // put a custom formatter factory ahead of the default chain
+    /// services.AddMessagePackOptions(options => options with
+    /// {
+    ///     Resolver = new MessagePackFormatterResolver(
+    ///         MessagePackFormatterFactory.Combine(new MyFormatterFactory(), MessagePackDefaults.DefaultFormatterFactory))
+    ///     {
+    ///         ValidateNullableAnnotations = false,
+    ///         ValidateRequiredMembers = false,
+    ///     },
+    /// });
+    /// </code>
+    /// </example>
     /// <seealso cref="MessagePackDefaults"/>
-    public static IServiceCollection AddMessagePackOptions(this IServiceCollection services, Action<MessagePack.MessagePackSerializerOptions>? configure = null)
+    public static IServiceCollection AddMessagePackOptions(
+        this IServiceCollection services,
+        Func<MessagePack.MessagePackSerializerOptions, MessagePack.MessagePackSerializerOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // Configure MessagePack options
-        var options = MessagePackDefaults.DefaultSerializerOptions;
-        configure?.Invoke(options);
+        if (configure is null)
+        {
+            services.TryAddSingleton(MessagePackDefaults.DefaultSerializerOptions);
+            return services;
+        }
 
-        // MessagePack Serializer Options Registration
-        services.TryAddSingleton(options);
+        var options = configure(MessagePackDefaults.DefaultSerializerOptions)
+            ?? throw new InvalidOperationException("The MessagePack configure function must return serializer options.");
+
+        services.Replace(ServiceDescriptor.Singleton(options));
 
         return services;
     }

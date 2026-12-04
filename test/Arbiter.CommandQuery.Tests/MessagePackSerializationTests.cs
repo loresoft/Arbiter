@@ -826,6 +826,124 @@ public partial class MessagePackSerializationTests
         deserialized.Errors.Should().BeNull();
     }
 
+    [Test]
+    public void EntityFilterLegacyValueFormatIsNotCompatible()
+    {
+        // EntityFilter { Name = "Status", Operator = Equal, Value = "Active" } as written by Arbiter v6.15.1
+        // (MessagePack v3) with LZ4 compression disabled. v6 wrote object values as a [typeName, value] pair,
+        // v7 writes them in the MessagePack typeless format and does not recognize the v6 pair. The pair is
+        // read as a plain object array instead of failing, v7 is not wire compatible with v6.
+        byte[] v6Payload =
+        [
+            0x86, 0xa4, 0x4e, 0x61, 0x6d, 0x65, 0xa6, 0x53, 0x74, 0x61, 0x74, 0x75, 0x73, 0xa3, 0x4b, 0x65,
+            0x79, 0xc0, 0xa5, 0x56, 0x61, 0x6c, 0x75, 0x65, 0x92, 0xd9, 0x25, 0x53, 0x79, 0x73, 0x74, 0x65,
+            0x6d, 0x2e, 0x53, 0x74, 0x72, 0x69, 0x6e, 0x67, 0x2c, 0x20, 0x53, 0x79, 0x73, 0x74, 0x65, 0x6d,
+            0x2e, 0x50, 0x72, 0x69, 0x76, 0x61, 0x74, 0x65, 0x2e, 0x43, 0x6f, 0x72, 0x65, 0x4c, 0x69, 0x62,
+            0xa6, 0x41, 0x63, 0x74, 0x69, 0x76, 0x65, 0xa8, 0x4f, 0x70, 0x65, 0x72, 0x61, 0x74, 0x6f, 0x72,
+            0x00, 0xa5, 0x4c, 0x6f, 0x67, 0x69, 0x63, 0xc0, 0xa7, 0x46, 0x69, 0x6c, 0x74, 0x65, 0x72, 0x73,
+            0xc0,
+        ];
+
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(v6Payload, MessagePackDefaults.DefaultSerializerOptions);
+
+        // members with a declared type still read
+        deserialized.Should().NotBeNull();
+        deserialized.Name.Should().Be("Status");
+        deserialized.Operator.Should().Be(FilterOperators.Equal);
+
+        // the object value does not, it comes back as the raw v6 [typeName, value] pair
+        deserialized.Value.Should().NotBe("Active");
+        var pair = deserialized.Value.Should().BeOfType<object[]>().Subject;
+        pair.Should().Equal("System.String, System.Private.CoreLib", "Active");
+
+        // and the v7 format for the same filter differs from the v6 payload
+        var v7Payload = MessagePackSerializer.Serialize(
+            new EntityFilter { Name = "Status", Operator = FilterOperators.Equal, Value = "Active" },
+            MessagePackDefaults.DefaultSerializerOptions);
+
+        v7Payload.Should().NotEqual(v6Payload);
+    }
+
+    [Test]
+    public void EntityFilterLocalDateTimeValueKeepsKindAndClockTime()
+    {
+        // A DateTime in an object slot, such as EntityFilter.Value, keeps its Kind and clock time.
+        // v6 converted a Local value to UTC. A reader in another time zone now sees the same clock time,
+        // which is a different instant than the writer meant.
+        var local = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Local);
+        var filter = new EntityFilter { Name = "Created", Operator = FilterOperators.GreaterThanOrEqual, Value = local };
+
+        var bytes = MessagePackSerializer.Serialize(filter, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        var value = deserialized.Value.Should().BeOfType<DateTime>().Subject;
+        value.Kind.Should().Be(DateTimeKind.Local);
+        value.Ticks.Should().Be(local.Ticks);
+    }
+
+    [Test]
+    public void EntityFilterUnspecifiedDateTimeValueKeepsKindAndClockTime()
+    {
+        var unspecified = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Unspecified);
+        var filter = new EntityFilter { Name = "Created", Operator = FilterOperators.GreaterThanOrEqual, Value = unspecified };
+
+        var bytes = MessagePackSerializer.Serialize(filter, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        var value = deserialized.Value.Should().BeOfType<DateTime>().Subject;
+        value.Kind.Should().Be(DateTimeKind.Unspecified);
+        value.Ticks.Should().Be(unspecified.Ticks);
+    }
+
+    [Test]
+    public void EntityFilterUtcDateTimeValueRoundTrips()
+    {
+        var utc = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc);
+        var filter = new EntityFilter { Name = "Created", Operator = FilterOperators.GreaterThanOrEqual, Value = utc };
+
+        var bytes = MessagePackSerializer.Serialize(filter, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        var value = deserialized.Value.Should().BeOfType<DateTime>().Subject;
+        value.Kind.Should().Be(DateTimeKind.Utc);
+        value.Ticks.Should().Be(utc.Ticks);
+    }
+
+    [Test]
+    public void TypedLocalDateTimeMemberKeepsKindAndInstant()
+    {
+        // A DateTime member with a declared type uses the .NET optimized format (DateTime.ToBinary), a Local value keeps its
+        // Kind and instant: a reader in another time zone gets the same instant in its own local time. This differs from a
+        // DateTime in an object slot, which keeps the clock time, see EntityFilterLocalDateTimeValueKeepsKindAndClockTime.
+        var local = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Local);
+        var model = new DateTimeModel { Date = local };
+
+        var bytes = MessagePackSerializer.Serialize(model, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<DateTimeModel>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        deserialized.Date.Kind.Should().Be(DateTimeKind.Local);
+        deserialized.Date.ToUniversalTime().Should().Be(local.ToUniversalTime());
+    }
+
+    [Test]
+    public void TypedUnspecifiedDateTimeMemberKeepsKindAndClockTime()
+    {
+        var unspecified = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Unspecified);
+        var model = new DateTimeModel { Date = unspecified };
+
+        var bytes = MessagePackSerializer.Serialize(model, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<DateTimeModel>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        deserialized.Date.Kind.Should().Be(DateTimeKind.Unspecified);
+        deserialized.Date.Ticks.Should().Be(unspecified.Ticks);
+    }
+
+    [MessagePackObject(true)]
+    public partial class DateTimeModel
+    {
+        public DateTime Date { get; set; }
+    }
+
     // Helper class for testing complex type serialization
     [MessagePackObject(keyAsPropertyName: true, AllowPrivate = true)]
     internal partial class TestModel

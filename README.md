@@ -35,6 +35,8 @@ Arbiter is designed for building clean, modular architectures like Vertical Slic
 - [Samples](#samples)
 - [Contributing](#contributing)
 - [License](#license)
+- [Change Log](#change-log)
+  - [Migrating to Version 7](#migrating-from-version-6x)
 
 ## Quick Start
 
@@ -114,7 +116,7 @@ public class UserController : ControllerBase
 
 | Library                                                         | Package                                                                                                                                                                | Description                                         |
 | :-------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------- |
-| [Arbiter.Server](#arbiterserver)                                | [![Arbiter.Server](https://img.shields.io/nuget/v/Arbiter.Server.svg)](https://www.nuget.org/packages/Arbiter.Server/)                                                 | ASP.NET Core middleware, routing and diagnostics   |
+| [Arbiter.Server](#arbiterserver)                                | [![Arbiter.Server](https://img.shields.io/nuget/v/Arbiter.Server.svg)](https://www.nuget.org/packages/Arbiter.Server/)                                                 | ASP.NET Core middleware, routing and diagnostics    |
 | [Arbiter.CommandQuery.Endpoints](#arbitercommandqueryendpoints) | [![Arbiter.CommandQuery.Endpoints](https://img.shields.io/nuget/v/Arbiter.CommandQuery.Endpoints.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.Endpoints/) | Minimal API endpoints for base Commands and Queries |
 | [Arbiter.CommandQuery.Mvc](#arbitercommandquerymvc)             | [![Arbiter.CommandQuery.Mvc](https://img.shields.io/nuget/v/Arbiter.CommandQuery.Mvc.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.Mvc/)                   | MVC Controllers for base Commands and Queries       |
 
@@ -753,6 +755,8 @@ builder.Services.AddDispatcherService();
 app.MapDispatcherService().RequireAuthorization();
 ```
 
+MessagePack responses are not compressed by the serializer. `AddDispatcherService` adds `application/x-msgpack` to the response compression MIME types, so add `AddResponseCompression` and `UseResponseCompression` to the host to compress them, see [Response compression](https://loresoft.github.io/Arbiter/guide/dispatcher/server.html#response-compression).
+
 ### Arbiter.Dispatcher.Client
 
 Provides `IDispatcher` and its implementations, plus `DispatcherDataService`, `ModelStateManager<TModel>`, `ModelStateLoader<TKey, TModel>`, and `ModelStateEditor<TKey, TReadModel, TUpdateModel>` for Blazor component state management.
@@ -923,6 +927,161 @@ If you find this project useful, please consider:
 - **Spreading** the word
 
 ## Change Log
+
+### Version 7.0
+
+Version 7 targets .NET 10 and .NET 11, upgrades MessagePack to v4, and moves the ASP.NET Core infrastructure into the new **Arbiter.Server** package.
+
+#### Migrating from Version 6.x
+
+Upgrade checklist:
+
+1. Target `net10.0` or `net11.0`.
+2. Upgrade every Arbiter package to 7.x at the same time.
+3. Deploy the Blazor WebAssembly client and the dispatcher server together. The MessagePack wire format changed, see [MessagePack wire format](#messagepack-wire-format).
+4. Drain Service Bus queues that carry MessagePack message bodies before v7 consumers start.
+5. Update namespaces and replace removed APIs, see [Namespace and package moves](#namespace-and-package-moves) and [Removed APIs](#removed-apis).
+6. Review [Behavior changes](#behavior-changes), in particular the diagnostics authorization default.
+
+#### Target frameworks
+
+All packages target `net10.0` and `net11.0`. `net8.0` and `net9.0` are no longer supported.
+
+#### MessagePack wire format
+
+Arbiter uses MessagePack between the dispatcher client (Blazor WebAssembly) and the dispatcher server, and for Service Bus message bodies. The dispatcher is a closed system where the client and server ship together, so v7 does not keep wire compatibility with v6. v6 and v7 cannot exchange MessagePack payloads:
+
+- **No LZ4 compression.** v6 compressed payloads larger than 64 bytes with LZ4. v7 cannot read them and fails with `MessagePackSerializationException: Unexpected or out-of-range MessagePack value (code 0xc7) reading map header` (or `0xc8`).
+- **New format for `object` values.** Values in `object` members, such as `EntityFilter.Value`, use the MessagePack typeless format. v6 wrote a custom `[typeName, value]` pair. v6 cannot read the v7 format, and v7 reads the v6 pair as an `object[]` without an error.
+- **.NET formats for `Guid`, `decimal`, `DateTime` and `DateTimeOffset`.** `Guid` and `decimal` are written as 16 byte binary, `DateTime` with `DateTime.ToBinary` and `DateTimeOffset` as ticks and offset, the formats of MessagePack's `DotNetOptimizedFormatterFactory`. They are smaller and faster than the cross-language string and timestamp formats, and the dispatcher client and server are both .NET. A MessagePack reader in another language does not read these values as GUIDs, decimals or timestamps.
+
+What this means for a deployment:
+
+- A browser still running a cached v6 WebAssembly client gets errors from list and search calls until it reloads the application. Small requests, such as a lookup by id, may still succeed.
+- Service Bus messages written by v6 fail to deserialize in a v7 consumer and are dead-lettered. Replaying them on v7 fails again, so drain the queues with v6 consumers first.
+- Anything you persisted with `MessagePackDefaults.DefaultSerializerOptions`, such as cache entries or blobs, must be discarded and written again.
+
+#### MessagePack payload size and compression
+
+v7 payloads are not compressed, and are typically 2 to 3 times larger than v6 payloads for paged results. MessagePack v4 moved LZ4 and Zstandard to native libraries that have no prebuilt WebAssembly build, and the .NET Zstandard codec throws `PlatformNotSupportedException` in the browser, so compression cannot be part of the payload.
+
+Use HTTP response compression instead. `AddDispatcherService` adds `application/x-msgpack` to the response compression MIME types, and `AddMessagePackDispatcher` and `AddJsonDispatcher` accept compressed responses outside the browser. The browser negotiates and decompresses responses natively. Enable the middleware in the host:
+
+```csharp
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+builder.Services.AddDispatcherService();
+
+// ...
+
+app.UseResponseCompression(); // before MapDispatcherService
+```
+
+With the default providers, a 500 row paged result went from 54 KB to 3.6 KB with Zstandard on .NET 11, or 6.6 KB with Brotli. See [Response compression](https://loresoft.github.io/Arbiter/guide/dispatcher/server.html#response-compression) for providers, HTTPS considerations and opting out.
+
+#### DateTime values
+
+A `DateTime` now keeps its `Kind`. v6 converted a `Local` value to UTC and read every value as `Utc`.
+
+| Value sent                 | v6 server receives               | v7, `object` member such as `EntityFilter.Value` | v7, `DateTime` member such as `Created` |
+| :------------------------- | :------------------------------- | :----------------------------------------------- | :-------------------------------------- |
+| `DateTimeKind.Utc`         | same instant, `Utc`              | same instant, `Utc`                              | same instant, `Utc`                     |
+| `DateTimeKind.Local`       | same instant, converted to `Utc` | same clock time, `Local`                         | same instant, `Local`                   |
+| `DateTimeKind.Unspecified` | same clock time, `Utc`           | same clock time, `Unspecified`                   | same clock time, `Unspecified`          |
+
+A `Local` value in an `object` member, such as `DateTime.Now` or `DateTime.Today` in a filter sent from the browser, is read on the server as the same clock time in the server's time zone. When the browser and server are in different time zones, the filter selects a different range. Send UTC values in filters, for example `DateTime.UtcNow` or `value.ToUniversalTime()`, or use `DateTimeOffset`.
+
+A `Local` value in a `DateTime` member is converted to the reader's time zone, so it keeps the instant. Code that expected `Kind` to be `Utc` after a round trip should call `ToUniversalTime()`.
+
+#### Init-only members in MessagePack models
+
+When a payload does not contain a member, for example because it was written by an older version of the model, an init-only member is left at its default value (`0`, `null`) instead of its initializer:
+
+```csharp
+[MessagePackObject(true)]
+public partial class ProductQuery
+{
+    public int PageSize { get; init; } = 50;  // missing from the payload: 0
+    public int PageIndex { get; set; } = 1;   // missing from the payload: 1
+}
+```
+
+Payloads written by v7 always contain every member, so traffic between v7 applications using the same model is not affected. Use a `set` accessor where the initializer must apply to older payloads.
+
+#### MessagePack options and custom serialization code
+
+- `AddMessagePackOptions` now takes a `Func<MessagePackSerializerOptions, MessagePackSerializerOptions>`. MessagePack v4 options are immutable, so return a modified copy. Options passed to `configure` replace any registered options, so the call can be made before or after `AddDispatcherService` or `AddMessagePackDispatcher`:
+
+  ```csharp
+  // v6, the action could not change the immutable options
+  services.AddMessagePackOptions(options => { });
+
+  // v7
+  services.AddMessagePackOptions(options => options with { MaxBufferedMessageSize = 128 * 1024 * 1024 });
+  ```
+
+- `CustomFormatterResolver` and `TypePreservingFormatter` are removed. `MessagePackDefaults` exposes `DefaultFormatterFactory`, `DefaultFormatterResolver` and `DefaultSerializerOptions`, and `CreateFormatterFactory` to build the same chain with more allowed types, see [Behavior changes](#behavior-changes). Nullable annotation and required member validation are turned off in the defaults, to match MessagePack v3.
+- Code that uses MessagePack v3 APIs directly must be updated: resolvers (`CompositeResolver`, `StandardResolver`, `ContractlessStandardResolver`) are replaced by formatter factories, `options.WithResolver(...)` by `options with { Resolver = ... }`, and `WithCompression` by the `MessagePack.LZ4` package. `MessagePack.Annotations` is now a type-forwarding shim. See the migration section of the [MessagePack v4 README](https://www.nuget.org/packages/MessagePack/4.0.0-rc.1).
+- `[MessagePackObject]` models need no changes.
+
+#### Namespace and package moves
+
+There are no type forwarders: update the `using` directives and rebuild any library that was compiled against v6.
+
+| Types                                                                                                                                                                                                                                                                                                          | v6 namespace                      | v7 namespace (package)                           |
+| :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------- | :----------------------------------------------- |
+| Extensions for string, claims, `Guid`, clone, random, task, type and byte arrays, and `ToDelimitedString`                                                                                                                                                                                                      | `Arbiter.CommandQuery.Extensions` | `Arbiter.Services.Extensions` (Arbiter.Services) |
+| `ClaimNames`                                                                                                                                                                                                                                                                                                   | `Arbiter.CommandQuery.Services`   | `Arbiter.Services` (Arbiter.Services)            |
+| `IEndpointRoute`, `MapEndpointRoutes`, `AddDiagnosticRoutes`, `DiagnosticsEndpoint`, `DiagnosticsEndpointOptions`, `UseRequestLogging`, `RequestLoggingOptions`, `RequestLoggingMiddleware`, `UseClaimLogging`, `ClaimLoggingMiddleware`, `ClaimResult`, `ClaimType`, `ClaimLoggingType`, `WithEntityMetadata` | `Arbiter.CommandQuery.Endpoints`  | `Arbiter.Server` (Arbiter.Server)                |
+
+- `Arbiter.CommandQuery.Extensions` still exists for `QueryExtensions`, `ExceptionExtensions`, `PrincipalReaderExtensions` and `ToIdentifierList`. With only that `using`, the moved extension methods no longer resolve: add `using Arbiter.Services.Extensions;`.
+- Arbiter.CommandQuery.Endpoints and Arbiter.CommandQuery.Mvc reference Arbiter.Server, so no new package reference is needed, only `using Arbiter.Server;`.
+- `AddEndpointRoutes` stays in `Arbiter.CommandQuery.Endpoints`, in the `EndpointServiceExtensions` class.
+- Arbiter.CommandQuery no longer references the `Microsoft.Extensions.DependencyInjection`, `Microsoft.Extensions.Configuration` and `Microsoft.Extensions.Http` packages. Projects that used them through Arbiter, for example `BuildServiceProvider`, `ConfigurationBuilder` or `AddHttpClient` in tests or console applications, must reference them directly.
+
+#### Removed APIs
+
+| Removed                                                                                              | Replacement                                                                                                                         |
+| :--------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| `ProblemDetailsCustomizer`                                                                           | `ProblemDetailsExtensions` in `Arbiter.Server`, with the same `Configure`, `CustomizeProblemDetails` and `ToProblemDetails` members |
+| `JsonExceptionMiddleware` (Arbiter.CommandQuery.Mvc)                                                 | `builder.Services.AddProblemDetails(ProblemDetailsExtensions.Configure)` and `app.UseExceptionHandler()`                            |
+| `Arbiter.Communication.Extensions` (`StringExtensions`, `HashExtensions`)                            | The string helpers are in `Arbiter.Services.Extensions`. `ToXXHash3` has no replacement, use `System.IO.Hashing.XxHash3`            |
+| `DiagnosticsEndpointOptions.HealthCheckEnabled`, `HealthCheckPolicy`, `ConfigureHealthCheckEndpoint` | The `health-check` route is added by `AddEndpointRoutes` and uses `AuthorizationPolicy`                                             |
+| `CustomFormatterResolver`, `TypePreservingFormatter`                                                 | `MessagePackDefaults.DefaultFormatterFactory`                                                                                       |
+
+#### Signature changes
+
+- `RequestLoggingOptions.IncludeRequestBody` changed from `bool` to the `RequestBodyLogging` enum (`Never`, `Always`, `OnError`). Replace `true` with `RequestBodyLogging.Always`, including in configuration files.
+- `ITemplateService.ApplyTemplate<TModel>(source, model)` is now `ApplyTemplate<TModel>(templateName, source, model)`. Parsed templates are cached by `templateName` for the lifetime of the service; pass `null` to parse without caching.
+- The `BaseAddressResolver` constructors take an `IOptions<EnvironmentOptions>`, registered by `AddEnvironmentOptions`, `AddCommandQuery` or `AddEndpointRoutes`.
+- `AddMessagePackOptions`, see [MessagePack options and custom serialization code](#messagepack-options-and-custom-serialization-code).
+
+#### Behavior changes
+
+- **Diagnostics authorization.** The default `DiagnosticsEndpointOptions.AuthorizationPolicy` is now `Arbiter.LocalhostOnly`, which allows only requests from the loopback address and does not require authentication. v6 required any authenticated user. Remote callers, such as monitoring tools, now get 403. To restore the v6 behavior:
+
+  ```csharp
+  services.AddDiagnosticRoutes(options => options.AuthorizationPolicy = null);
+  ```
+
+- **health-check route.** Mapped only when both `AddEndpointRoutes` and `AddDiagnosticRoutes` are called.
+- **Environment name.** `EnvironmentOptions.EnvironmentName` defaults to `IHostEnvironment.EnvironmentName` when a host environment is registered. A value set in configuration or code still wins.
+- **User name claim.** `GetUserName` reads `preferred_username`, `upn`, `ClaimTypes.Upn`, `unique_name`, `ClaimTypes.Name`, then `sub`. v6 read `preferred_username`, `ClaimTypes.Name`, then `sub`. Values such as `CreatedBy` and `UpdatedBy` can change for identity providers that send a `upn` or `unique_name` claim.
+- **Problem details.** The `exception` stack trace is included only in the Development environment by default. Change it with `ProblemDetailsExceptionOptions.IncludeExceptionDetails`.
+- **FilterOperators.NotIn.** Fixed. In v6 a `NotIn` filter threw a `ParseException`.
+- **Types in MessagePack `object` members.** A value in an `object`, interface or abstract member carries its type name, and the receiver creates that type. v7 creates only these types: primitives, `string`, `decimal`, `Guid`, date and time types, enums, arrays and framework collections of allowed types, types annotated with `[MessagePackObject]`, and types declared in an assembly that references Arbiter.CommandQuery. Any other type fails with `MessagePackSerializationException: Deserialization of type '...' is not allowed`, and the dispatcher endpoint returns 400. v6 created any type named in the payload. To allow more types, such as a third party type in filter values:
+
+  ```csharp
+  services.AddMessagePackOptions(options => options with
+  {
+      Resolver = new MessagePackFormatterResolver(MessagePackDefaults.CreateFormatterFactory(type => type == typeof(Instant)))
+      {
+          ValidateNullableAnnotations = false,
+          ValidateRequiredMembers = false,
+      },
+  });
+  ```
+
+- **Dispatcher request types.** The dispatcher endpoint returns 400 when the `X-Message-Request-Type` header names a type that is not a concrete `IRequest`, before it reads the body. Before, the body was read into the named type and the mediator then failed with 500.
 
 ### Version 2.0
 
