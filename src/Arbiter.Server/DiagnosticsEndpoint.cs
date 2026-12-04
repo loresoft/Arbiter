@@ -196,13 +196,16 @@ public partial class DiagnosticsEndpoint(
         {
             var redaction = _options.Redaction;
 
-            var headers = httpContext.Request.Headers
+            var request = httpContext.Request;
+            var connection = httpContext.Connection;
+
+            var headers = request.Headers
                 .SelectMany(h => h.Value, (h, v) => new RequestValue { Key = h.Key, Value = redaction.Redact(RedactionTarget.Header, h.Key, v) })
                 .OrderBy(c => c.Key, StringComparer.Ordinal)
                 .ThenBy(c => c.Value, StringComparer.Ordinal)
                 .ToList();
 
-            var cookies = httpContext.Request.Cookies
+            var cookies = request.Cookies
                 .Select(c => new RequestValue { Key = c.Key, Value = redaction.Redact(RedactionTarget.Cookie, c.Key, c.Value) })
                 .OrderBy(c => c.Key, StringComparer.Ordinal)
                 .ToList();
@@ -214,9 +217,18 @@ public partial class DiagnosticsEndpoint(
 
             var results = new ClaimResult
             {
+                TraceId = httpContext.TraceIdentifier,
+                Scheme = request.Scheme,
+                Host = request.Host.Value,
+
                 Headers = headers,
                 Cookies = cookies,
                 Claims = claims,
+
+                RemoteIpAddress = connection.RemoteIpAddress?.ToString() ?? "Unknown",
+                RemotePort = connection.RemotePort,
+                LocalIpAddress = connection.LocalIpAddress?.ToString() ?? "Unknown",
+                LocalPort = connection.LocalPort,
             };
 
             return TypedResults.Ok(results);
