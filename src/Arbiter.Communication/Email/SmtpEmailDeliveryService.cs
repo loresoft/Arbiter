@@ -11,25 +11,38 @@ namespace Arbiter.Communication.Email;
 /// Provides an implementation of <see cref="IEmailDeliveryService"/> that delivers emails using SMTP via MailKit.
 /// </summary>
 /// <remarks>
+/// <para>
 /// This service composes and sends email messages using SMTP configuration options. It supports attachments, custom headers,
 /// and logs protocol details for diagnostics. The service will attempt to authenticate if credentials are provided and will accept all SSL certificates.
+/// </para>
+/// <para>
+/// The <see cref="EmailConfiguration"/> is read from the options monitor on each send, and each send opens its own
+/// connection, so a configuration reload changes the server, credentials and recipient override of the next email.
+/// </para>
 /// </remarks>
 public sealed partial class SmtpEmailDeliveryService : IEmailDeliveryService
 {
     private readonly ILogger<SmtpEmailDeliveryService> _logger;
-    private readonly IOptions<EmailConfiguration> _options;
+    private readonly IOptionsMonitor<EmailConfiguration> _options;
+    private readonly string _optionsName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SmtpEmailDeliveryService"/> class.
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and error messages.</param>
-    /// <param name="emailOptions">The email configuration options.</param>
+    /// <param name="emailOptions">The monitor of the email configuration options.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="EmailConfiguration"/> options to use, such as the key of keyed email services;
+    /// <see langword="null"/> for the default options.
+    /// </param>
     public SmtpEmailDeliveryService(
         ILogger<SmtpEmailDeliveryService> logger,
-        IOptions<EmailConfiguration> emailOptions)
+        IOptionsMonitor<EmailConfiguration> emailOptions,
+        string? optionsName = null)
     {
         _logger = logger;
         _options = emailOptions;
+        _optionsName = optionsName ?? Options.DefaultName;
     }
 
     /// <summary>
@@ -44,7 +57,8 @@ public sealed partial class SmtpEmailDeliveryService : IEmailDeliveryService
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "MA0004:Use Task.ConfigureAwait", Justification = "<Pending>")]
     public async Task<EmailResult> Send(EmailMessage emailMessage, CancellationToken cancellationToken = default)
     {
-        var emailServer = _options.Value;
+        // read once, a configuration reload must not mix values within one email
+        var emailServer = _options.Get(_optionsName);
 
         var host = emailServer.Server ?? "localhost";
         var port = emailServer.Port;
@@ -65,7 +79,7 @@ public sealed partial class SmtpEmailDeliveryService : IEmailDeliveryService
 
         try
         {
-            emailMessage = OverrideRecipient(emailMessage);
+            emailMessage = OverrideRecipient(emailMessage, emailServer.RecipientOverride);
             var mimeMessage = ConvertMessage(emailMessage);
 
 
@@ -209,10 +223,10 @@ public sealed partial class SmtpEmailDeliveryService : IEmailDeliveryService
     /// Overrides the recipient of the email message if a recipient override is configured.
     /// </summary>
     /// <param name="emailMessage">The email message to modify.</param>
+    /// <param name="recipientOverride">The configured recipient override, or <see langword="null"/> when not set.</param>
     /// <returns>The modified email message with the overridden recipient.</returns>
-    private EmailMessage OverrideRecipient(EmailMessage emailMessage)
+    private EmailMessage OverrideRecipient(EmailMessage emailMessage, string? recipientOverride)
     {
-        var recipientOverride = _options.Value.RecipientOverride;
         if (string.IsNullOrWhiteSpace(recipientOverride))
             return emailMessage;
 

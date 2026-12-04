@@ -10,23 +10,37 @@ namespace Arbiter.Communication.Azure;
 /// <summary>
 /// Provides an implementation of <see cref="ISmsDeliveryService"/> that delivers SMS messages using Azure Communication Services.
 /// </summary>
+/// <remarks>
+/// The <see cref="SmsConfiguration.SenderNumber"/> is read from the options monitor on each send, so a configuration
+/// reload applies to the next message. The connection string belongs to the singleton <see cref="SmsClient"/>;
+/// changing it requires a restart.
+/// </remarks>
 public partial class AzureSmsDeliveryService : ISmsDeliveryService
 {
     private readonly ILogger<AzureSmsDeliveryService> _logger;
     private readonly SmsClient _smsClient;
-    private readonly IOptions<SmsConfiguration> _options;
+    private readonly IOptionsMonitor<SmsConfiguration> _options;
+    private readonly string _optionsName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AzureSmsDeliveryService"/> class.
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and error messages.</param>
     /// <param name="smsClient">The Azure Communication Services SMS client.</param>
-    /// <param name="options">The SMS configuration options.</param>
-    public AzureSmsDeliveryService(ILogger<AzureSmsDeliveryService> logger, SmsClient smsClient, IOptions<SmsConfiguration> options)
+    /// <param name="options">The monitor of the SMS configuration options.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="SmsConfiguration"/> options to use; <see langword="null"/> for the default options.
+    /// </param>
+    public AzureSmsDeliveryService(
+        ILogger<AzureSmsDeliveryService> logger,
+        SmsClient smsClient,
+        IOptionsMonitor<SmsConfiguration> options,
+        string? optionsName = null)
     {
         _logger = logger;
         _smsClient = smsClient;
         _options = options;
+        _optionsName = optionsName ?? Options.DefaultName;
     }
 
     /// <summary>
@@ -46,7 +60,7 @@ public partial class AzureSmsDeliveryService : ISmsDeliveryService
 
         var senderNumber = !string.IsNullOrEmpty(message.Sender)
             ? message.Sender
-            : _options.Value.SenderNumber;
+            : _options.Get(_optionsName).SenderNumber;
 
         LogSendingSms(_logger, message.Recipient, senderNumber, truncatedMessage);
 

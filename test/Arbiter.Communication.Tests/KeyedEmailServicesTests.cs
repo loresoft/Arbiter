@@ -141,8 +141,8 @@ public class KeyedEmailServicesTests
 
         using var serviceProvider = CreateServices(services => services
             .AddTemplateResourceResolver(TemplateNames.TemplateAssembly, TemplateNames.TemplateResourceFormat)
-            .AddKeyedEmailDelivery("Sales", (_, _) => salesDelivery)
-            .AddKeyedEmailDelivery("Support", (_, _) => supportDelivery, options => options.FromAddress = "help@example.com"));
+            .AddKeyedEmailDelivery("Sales", (_, _, _) => salesDelivery)
+            .AddKeyedEmailDelivery("Support", (_, _, _) => supportDelivery, options => options.FromAddress = "help@example.com"));
 
         var templateService = serviceProvider.GetRequiredKeyedService<IEmailTemplateService>("Support");
         var recipients = EmailBuilder.Create()
@@ -161,6 +161,81 @@ public class KeyedEmailServicesTests
 
         var options = serviceProvider.GetRequiredService<IOptionsMonitor<EmailConfiguration>>();
         options.Get("Sales").FromAddress.Should().Be(SalesAddress);
+    }
+
+    [Test]
+    public void KeyedEmailDeliveryFactoryReceivesKeyAsOptionsName()
+    {
+        string? factoryOptionsName = null;
+        IOptionsMonitor<EmailConfiguration>? factoryOptions = null;
+
+        using var serviceProvider = CreateServices(services => services
+            .AddKeyedEmailDelivery("Sales", (_, options, optionsName) =>
+            {
+                factoryOptions = options;
+                factoryOptionsName = optionsName;
+                return new MemoryEmailDeliverService();
+            }));
+
+        serviceProvider.GetRequiredKeyedService<IEmailDeliveryService>("Sales");
+
+        factoryOptionsName.Should().Be("Sales");
+        factoryOptions.Should().BeSameAs(serviceProvider.GetRequiredService<IOptionsMonitor<EmailConfiguration>>());
+        factoryOptions!.Get(factoryOptionsName).FromAddress.Should().Be(SalesAddress);
+    }
+
+    [Test]
+    public async Task KeyedTemplateServiceUsesReloadedConfiguration()
+    {
+        var salesDelivery = new MemoryEmailDeliverService();
+
+        using var serviceProvider = CreateServices(services => services
+            .AddTemplateResourceResolver(TemplateNames.TemplateAssembly, TemplateNames.TemplateResourceFormat)
+            .AddKeyedEmailDelivery("Sales", (_, _, _) => salesDelivery));
+
+        var templateService = serviceProvider.GetRequiredKeyedService<IEmailTemplateService>("Sales");
+        var recipients = EmailBuilder.Create()
+            .To("customer@example.com", "Customer")
+            .BuildRecipients();
+
+        await templateService.Send(TemplateNames.ResetPasswordEmail, CreateResetPasswordEmail(), recipients);
+
+        var configuration = (IConfigurationRoot)serviceProvider.GetRequiredService<IConfiguration>();
+        configuration["Email:Sales:FromAddress"] = "orders@example.com";
+        configuration["Email:Sales:SubjectPrefix"] = "[TEST]";
+        configuration.Reload();
+
+        await templateService.Send(TemplateNames.ResetPasswordEmail, CreateResetPasswordEmail(), recipients);
+
+        salesDelivery.Messages.Select(m => m.Senders.From.Address).Should().Equal(SalesAddress, "orders@example.com");
+        salesDelivery.Messages.Select(m => m.Content.Subject).Should().Equal("Reset Password for Arbiter", "[TEST] Reset Password for Arbiter");
+    }
+
+    [Test]
+    public async Task DefaultTemplateServiceUsesReloadedConfiguration()
+    {
+        using var serviceProvider = CreateServices(services => services
+            .AddTemplateResourceResolver(TemplateNames.TemplateAssembly, TemplateNames.TemplateResourceFormat)
+            .AddEmailDelivery<MemoryEmailDeliverService>());
+
+        var configuration = (IConfigurationRoot)serviceProvider.GetRequiredService<IConfiguration>();
+        configuration["Email:FromAddress"] = "default@example.com";
+        configuration.Reload();
+
+        var templateService = serviceProvider.GetRequiredService<IEmailTemplateService>();
+        var delivery = serviceProvider.GetRequiredService<MemoryEmailDeliverService>();
+        var recipients = EmailBuilder.Create()
+            .To("customer@example.com", "Customer")
+            .BuildRecipients();
+
+        await templateService.Send(TemplateNames.ResetPasswordEmail, CreateResetPasswordEmail(), recipients);
+
+        configuration["Email:FromAddress"] = "reloaded@example.com";
+        configuration.Reload();
+
+        await templateService.Send(TemplateNames.ResetPasswordEmail, CreateResetPasswordEmail(), recipients);
+
+        delivery.Messages.Select(m => m.Senders.From.Address).Should().Equal("default@example.com", "reloaded@example.com");
     }
 
     [Test]

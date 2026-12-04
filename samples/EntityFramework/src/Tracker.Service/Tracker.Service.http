@@ -49,3 +49,9 @@ X-API-KEY: {{apiKey}}
 GET {{baseUrl}}/config-debugger
 Accept: application/json
 X-API-KEY: {{apiKey}}
+
+### Configuration Reload
+
+GET {{baseUrl}}/config-reload
+Accept: application/json
+X-API-KEY: {{apiKey}}

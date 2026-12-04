@@ -12,26 +12,37 @@ namespace Arbiter.Communication.Graph;
 /// <summary>
 /// Delivers email messages through Microsoft Graph.
 /// </summary>
+/// <remarks>
+/// The <see cref="EmailConfiguration.FromAddress"/> and <see cref="EmailConfiguration.RecipientOverride"/> are read
+/// from the options monitor on each send, so a configuration reload applies to the next email. The tenant, client id
+/// and secret belong to the singleton <see cref="GraphServiceClient"/>; changing them requires a restart.
+/// </remarks>
 public partial class GraphEmailDeliverService : IEmailDeliveryService
 {
     private readonly ILogger<GraphEmailDeliverService> _logger;
     private readonly GraphServiceClient _graphClient;
-    private readonly IOptions<EmailConfiguration> _options;
+    private readonly IOptionsMonitor<EmailConfiguration> _options;
+    private readonly string _optionsName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GraphEmailDeliverService"/> class.
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and operational messages.</param>
     /// <param name="graphClient">The Microsoft Graph client used to send email messages.</param>
-    /// <param name="options">The email configuration options.</param>
+    /// <param name="options">The monitor of the email configuration options.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="EmailConfiguration"/> options to use; <see langword="null"/> for the default options.
+    /// </param>
     public GraphEmailDeliverService(
         ILogger<GraphEmailDeliverService> logger,
         GraphServiceClient graphClient,
-        IOptions<EmailConfiguration> options)
+        IOptionsMonitor<EmailConfiguration> options,
+        string? optionsName = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _graphClient = graphClient ?? throw new ArgumentNullException(nameof(graphClient));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _optionsName = optionsName ?? Options.DefaultName;
     }
 
     /// <summary>
@@ -52,7 +63,10 @@ public partial class GraphEmailDeliverService : IEmailDeliveryService
 
         LogSendingEmail(_logger, recipients, truncatedSubject);
 
-        var fromAddress = _options.Value.FromAddress;
+        // read once, a configuration reload must not mix values within one email
+        var options = _options.Get(_optionsName);
+
+        var fromAddress = options.FromAddress;
         if (string.IsNullOrWhiteSpace(fromAddress))
         {
             LogMissingFromAddress(_logger);
@@ -61,7 +75,7 @@ public partial class GraphEmailDeliverService : IEmailDeliveryService
 
         try
         {
-            emailMessage = OverrideRecipient(emailMessage);
+            emailMessage = OverrideRecipient(emailMessage, options.RecipientOverride);
             var message = ConvertMessage(emailMessage);
 
             var body = new Microsoft.Graph.Users.Item.SendMail.SendMailPostRequestBody
@@ -169,10 +183,10 @@ public partial class GraphEmailDeliverService : IEmailDeliveryService
     /// Overrides the recipient of the email message if a recipient override is configured.
     /// </summary>
     /// <param name="emailMessage">The email message to modify.</param>
+    /// <param name="recipientOverride">The configured recipient override, or <see langword="null"/> when not set.</param>
     /// <returns>The modified email message with the overridden recipient.</returns>
-    private EmailMessage OverrideRecipient(EmailMessage emailMessage)
+    private EmailMessage OverrideRecipient(EmailMessage emailMessage, string? recipientOverride)
     {
-        var recipientOverride = _options.Value.RecipientOverride;
         if (string.IsNullOrWhiteSpace(recipientOverride))
             return emailMessage;
 

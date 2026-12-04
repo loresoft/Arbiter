@@ -34,8 +34,8 @@ public static class DependencyInjectionExtensions
 
         services.TryAddSingleton(sp =>
         {
-            var options = sp.GetRequiredService<IOptions<EmailConfiguration>>();
-            var config = options.Value;
+            // the credential is created once, changing it requires a restart
+            var config = sp.GetRequiredService<IOptionsMonitor<EmailConfiguration>>().CurrentValue;
 
             var credential = new ClientSecretCredential(
                 tenantId: config.TenantId,

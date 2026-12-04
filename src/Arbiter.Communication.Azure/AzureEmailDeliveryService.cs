@@ -12,26 +12,37 @@ namespace Arbiter.Communication.Azure;
 /// <summary>
 /// Provides an implementation of <see cref="IEmailDeliveryService"/> that delivers emails using Azure Communication Services.
 /// </summary>
+/// <remarks>
+/// The <see cref="EmailConfiguration.RecipientOverride"/> is read from the options monitor on each send, so a
+/// configuration reload applies to the next email. The connection string belongs to the singleton
+/// <see cref="Ace.EmailClient"/>; changing it requires a restart.
+/// </remarks>
 public partial class AzureEmailDeliveryService : IEmailDeliveryService
 {
     private readonly ILogger<AzureEmailDeliveryService> _logger;
     private readonly Ace.EmailClient _emailClient;
-    private readonly IOptions<EmailConfiguration> _options;
+    private readonly IOptionsMonitor<EmailConfiguration> _options;
+    private readonly string _optionsName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AzureEmailDeliveryService"/> class.
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and error messages.</param>
     /// <param name="emailClient">The Azure Communication Services email client.</param>
-    /// <param name="options">The email configuration options.</param>
+    /// <param name="options">The monitor of the email configuration options.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="EmailConfiguration"/> options to use; <see langword="null"/> for the default options.
+    /// </param>
     public AzureEmailDeliveryService(
         ILogger<AzureEmailDeliveryService> logger,
         Ace.EmailClient emailClient,
-        IOptions<EmailConfiguration> options)
+        IOptionsMonitor<EmailConfiguration> options,
+        string? optionsName = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _emailClient = emailClient ?? throw new ArgumentNullException(nameof(emailClient));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _optionsName = optionsName ?? Options.DefaultName;
     }
 
     /// <summary>
@@ -137,7 +148,7 @@ public partial class AzureEmailDeliveryService : IEmailDeliveryService
     /// <returns>The modified email message with the overridden recipient.</returns>
     private EmailMessage OverrideRecipient(EmailMessage emailMessage)
     {
-        var recipientOverride = _options.Value.RecipientOverride;
+        var recipientOverride = _options.Get(_optionsName).RecipientOverride;
         if (string.IsNullOrWhiteSpace(recipientOverride))
             return emailMessage;
 

@@ -67,8 +67,8 @@ public class KeyedSmsServicesTests
     public void AddKeyedSmsServicesConfigureOptionsAppliesToKey()
     {
         using var serviceProvider = CreateServices(services => services
-            .AddKeyedSmsDeliver("US", (_, _) => new MemorySmsDeliverService(), options => options.SenderNumber = "+16125550199")
-            .AddKeyedSmsDeliver("MX", (_, _) => new MemorySmsDeliverService()));
+            .AddKeyedSmsDeliver("US", (_, _, _) => new MemorySmsDeliverService(), options => options.SenderNumber = "+16125550199")
+            .AddKeyedSmsDeliver("MX", (_, _, _) => new MemorySmsDeliverService()));
 
         var options = serviceProvider.GetRequiredService<IOptionsMonitor<SmsConfiguration>>();
 
@@ -84,8 +84,8 @@ public class KeyedSmsServicesTests
 
         using var serviceProvider = CreateServices(services => services
             .AddTemplateResourceResolver(TemplateNames.TemplateAssembly, TemplateNames.TemplateResourceFormat)
-            .AddKeyedSmsDeliver("US", (_, _) => unitedStatesDelivery)
-            .AddKeyedSmsDeliver("MX", (_, _) => mexicoDelivery));
+            .AddKeyedSmsDeliver("US", (_, _, _) => unitedStatesDelivery)
+            .AddKeyedSmsDeliver("MX", (_, _, _) => mexicoDelivery));
 
         var templateService = serviceProvider.GetRequiredKeyedService<ISmsTemplateService>("MX");
         var model = new SecurityCodeMessage
@@ -103,6 +103,33 @@ public class KeyedSmsServicesTests
         message.Sender.Should().Be(MexicoSender);
         message.Recipient.Should().Be("+526125551234");
         message.Message.Should().Be("Your verification code for Arbiter is 123456.");
+    }
+
+    [Test]
+    public async Task KeyedTemplateServiceUsesReloadedSenderNumber()
+    {
+        var mexicoDelivery = new MemorySmsDeliverService();
+
+        using var serviceProvider = CreateServices(services => services
+            .AddTemplateResourceResolver(TemplateNames.TemplateAssembly, TemplateNames.TemplateResourceFormat)
+            .AddKeyedSmsDeliver("MX", (_, _, _) => mexicoDelivery));
+
+        var templateService = serviceProvider.GetRequiredKeyedService<ISmsTemplateService>("MX");
+        var model = new SecurityCodeMessage
+        {
+            ProductName = "Arbiter",
+            Code = "123456"
+        };
+
+        await templateService.Send(TemplateNames.VerificationCode, model, "+526125551234");
+
+        var configuration = (IConfigurationRoot)serviceProvider.GetRequiredService<IConfiguration>();
+        configuration["Sms:MX:SenderNumber"] = "+18025550199";
+        configuration.Reload();
+
+        await templateService.Send(TemplateNames.VerificationCode, model, "+526125551234");
+
+        mexicoDelivery.Messages.Select(m => m.Sender).Should().Equal(MexicoSender, "+18025550199");
     }
 
     [Test]

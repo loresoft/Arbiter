@@ -9,30 +9,45 @@ namespace Arbiter.Communication.Email;
 /// Provides functionality for sending template emails by applying models to templates and delivering the result to recipients.
 /// </summary>
 /// <remarks>
+/// <para>
 /// This service supports loading templates from embedded resources, applying model data, and sending emails using the configured delivery service.
+/// </para>
+/// <para>
+/// The <see cref="EmailConfiguration"/> is read from the options monitor on each send, so a configuration reload
+/// changes the sender and subject prefix of the next email.
+/// </para>
 /// </remarks>
 public partial class EmailTemplateService : IEmailTemplateService
 {
+    private readonly IOptionsMonitor<EmailConfiguration> _options;
+    private readonly string _optionsName;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="EmailTemplateService"/> class.
     /// </summary>
     /// <param name="logger">The logger for diagnostic and error messages.</param>
-    /// <param name="options">The email options containing sender and template configuration.</param>
+    /// <param name="options">The monitor of the email options containing sender and template configuration.</param>
     /// <param name="templateService">The template service for applying models to templates.</param>
     /// <param name="deliveryService">The service responsible for delivering emails.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="EmailConfiguration"/> options to use, such as the key of keyed email services;
+    /// <see langword="null"/> for the default options.
+    /// </param>
     /// <exception cref="ArgumentNullException">
     /// Thrown if <paramref name="logger"/>, <paramref name="options"/>, <paramref name="templateService"/>, or <paramref name="deliveryService"/> is <see langword="null"/>.
     /// </exception>
     public EmailTemplateService(
         ILogger<EmailTemplateService> logger,
-        IOptions<EmailConfiguration> options,
+        IOptionsMonitor<EmailConfiguration> options,
         ITemplateService templateService,
-        IEmailDeliveryService deliveryService)
+        IEmailDeliveryService deliveryService,
+        string? optionsName = null)
     {
         Logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        Options = options ?? throw new ArgumentNullException(nameof(options));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
         TemplateService = templateService ?? throw new ArgumentNullException(nameof(templateService));
         DeliveryService = deliveryService ?? throw new ArgumentNullException(nameof(deliveryService));
+        _optionsName = optionsName ?? Microsoft.Extensions.Options.Options.DefaultName;
     }
 
     /// <summary>
@@ -41,9 +56,13 @@ public partial class EmailTemplateService : IEmailTemplateService
     protected ILogger Logger { get; }
 
     /// <summary>
-    /// Gets the email configuration options.
+    /// Gets the current email configuration options.
     /// </summary>
-    protected IOptions<EmailConfiguration> Options { get; }
+    /// <value>
+    /// The named <see cref="EmailConfiguration"/>, read from the options monitor on each access so a configuration
+    /// reload is applied. Read it once per operation to use consistent values.
+    /// </value>
+    protected EmailConfiguration Options => _options.Get(_optionsName);
 
     /// <summary>
     /// Gets the template service for applying models to templates.
@@ -143,10 +162,10 @@ public partial class EmailTemplateService : IEmailTemplateService
             var htmlBody = TemplateService.ApplyTemplate(htmlBodyName, emailTemplate.HtmlBody, emailModel);
             var textBody = TemplateService.ApplyTemplate(textBodyName, emailTemplate.TextBody, emailModel);
 
-            var fromName = Options.Value.FromName;
-            var fromEmail = Options.Value.FromAddress;
+            // read once, a configuration reload must not mix values within one email
+            var options = Options;
 
-            var localSenders = senders ?? new EmailSenders(new EmailAddress(fromEmail, fromName));
+            var localSenders = senders ?? new EmailSenders(new EmailAddress(options.FromAddress, options.FromName));
 
             if (string.IsNullOrWhiteSpace(localSenders.From.Address))
             {
@@ -154,8 +173,8 @@ public partial class EmailTemplateService : IEmailTemplateService
                 return EmailResult.Fail("From address is not configured.");
             }
 
-            if (!string.IsNullOrEmpty(Options.Value.SubjectPrefix))
-                subject = $"{Options.Value.SubjectPrefix} {subject}";
+            if (!string.IsNullOrEmpty(options.SubjectPrefix))
+                subject = $"{options.SubjectPrefix} {subject}";
 
             var content = new EmailContent(subject, htmlBody, textBody);
             var message = new EmailMessage(localSenders, recipients, content);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 
@@ -53,6 +54,74 @@ public class DiagnosticsEndpointTests
 
         // Assert
         RoutePatterns(app).Should().BeEquivalentTo("config-debugger", "claims-check");
+    }
+
+    [Test]
+    public void AddRoutesWithConfigurationReloadEnabledMapsConfigurationReloadRoute()
+    {
+        // Arrange
+        var endpoint = CreateEndpoint(new DiagnosticsEndpointOptions { ConfigurationReloadEnabled = true });
+        var app = CreateApplication();
+
+        // Act
+        endpoint.AddRoutes(app);
+
+        // Assert
+        RoutePatterns(app).Should().BeEquivalentTo("config-reload", "claims-check");
+    }
+
+    [Test]
+    public void AddRoutesWithConfigurationReloadPolicyAppliesPolicyToConfigurationReloadRoute()
+    {
+        // Arrange
+        var options = new DiagnosticsEndpointOptions
+        {
+            ConfigurationReloadEnabled = true,
+            ConfigurationReloadPolicy = "Administrator",
+        };
+
+        var invocations = 0;
+        options.ConfigureConfigurationReloadEndpoint = _ => invocations++;
+
+        var endpoint = CreateEndpoint(options);
+        var app = CreateApplication();
+
+        // Act
+        endpoint.AddRoutes(app);
+
+        // Assert
+        AuthorizationPolicies(app, "config-reload").Should().ContainSingle("Administrator");
+        AuthorizationPolicies(app, "claims-check").Should().ContainSingle(LocalhostAuthorizationDefaults.PolicyName);
+        invocations.Should().Be(1);
+    }
+
+    [Test]
+    public async Task ConfigurationReloadReloadsProvidersAndSignalsChange()
+    {
+        // Arrange
+        var source = new CountingConfigurationSource();
+        var app = CreateApplication(
+            services => services.AddDiagnosticRoutes(options => options.ConfigurationReloadEnabled = true),
+            configuration => configuration.Add(source));
+
+        app.MapEndpointRoutes();
+
+        var configuration = app.Services.GetRequiredService<IConfiguration>();
+        var loadCount = source.LoadCount;
+
+        var changed = false;
+        using var registration = configuration.GetReloadToken().RegisterChangeCallback(_ => changed = true, null);
+
+        // Act
+        var message = await InvokeAsync<string>(app, "/api/config-reload");
+
+        // Assert
+        message.Should().NotBeNullOrEmpty();
+
+        source.LoadCount.Should().Be(loadCount + 1);
+        configuration["ArbiterTest:LoadCount"].Should().Be(source.LoadCount.ToString(CultureInfo.InvariantCulture));
+
+        changed.Should().BeTrue();
     }
 
     [Test]
@@ -409,5 +478,23 @@ public class DiagnosticsEndpointTests
     {
         public void AddRoutes(IEndpointRouteBuilder endpoints)
             => endpoints.MapGet("custom-check", () => "ok");
+    }
+
+    // stands in for a remote source such as Azure Key Vault, which only re-reads its values when loaded
+    private sealed class CountingConfigurationSource : IConfigurationSource
+    {
+        public int LoadCount { get; private set; }
+
+        public IConfigurationProvider Build(IConfigurationBuilder builder)
+            => new CountingConfigurationProvider(this);
+
+        private sealed class CountingConfigurationProvider(CountingConfigurationSource source) : ConfigurationProvider
+        {
+            public override void Load()
+            {
+                source.LoadCount++;
+                Data["ArbiterTest:LoadCount"] = source.LoadCount.ToString(CultureInfo.InvariantCulture);
+            }
+        }
     }
 }

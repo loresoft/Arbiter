@@ -20,9 +20,10 @@ public static class EndpointRouteExtensions
     /// <remarks>
     /// <para>
     /// Diagnostics routes are secure by default. The <c>health-check</c> and <c>claims-check</c> routes are exposed
-    /// with the <see cref="LocalhostAuthorizationDefaults.PolicyName"/> policy, while the <c>config-debugger</c> and
-    /// <c>cache-clear</c> routes are disabled until explicitly enabled because they expose configuration secrets
-    /// and allow invalidating the entire cache.
+    /// with the <see cref="LocalhostAuthorizationDefaults.PolicyName"/> policy, while the <c>config-debugger</c>,
+    /// <c>config-reload</c> and <c>cache-clear</c> routes are disabled until explicitly enabled because they expose
+    /// configuration secrets, call remote configuration sources such as Azure Key Vault, and allow invalidating the
+    /// entire cache.
     /// </para>
     /// <para>
     /// The <c>claims-check</c> route redacts the values configured by <see cref="DiagnosticsEndpointOptions.Redaction"/>,

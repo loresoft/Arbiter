@@ -6,7 +6,6 @@ using Arbiter.Communication.Twilio;
 using AwesomeAssertions;
 
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 using Twilio.Exceptions;
 using Twilio.Http;
@@ -100,6 +99,28 @@ public class TwilioSmsDeliveryServiceTests
     }
 
     [Test]
+    public async Task SendUsesReloadedSenderNumber()
+    {
+        var httpClient = new FakeTwilioHttpClient(HttpStatusCode.Created, MessageCreated);
+        var configuration = CreateConfiguration("ACunitedstates", "us-auth-token", "+16125550100");
+        var options = new TestOptionsMonitor<SmsConfiguration>(configuration);
+
+        var client = TwilioSmsDeliveryService.CreateClient(configuration, httpClient);
+        var service = new TwilioSmsDeliveryService(NullLogger<TwilioSmsDeliveryService>.Instance, options, client);
+
+        await service.Send(new SmsMessage(string.Empty, "+16125551234", "First message"));
+
+        // simulate a configuration reload
+        options.CurrentValue = CreateConfiguration("ACunitedstates", "us-auth-token", "+16125550199");
+
+        await service.Send(new SmsMessage(string.Empty, "+16125551234", "Second message"));
+
+        httpClient.Requests.Should().HaveCount(2);
+        httpClient.Requests[0].PostParams.Should().Contain(new KeyValuePair<string, string>("From", "+16125550100"));
+        httpClient.Requests[1].PostParams.Should().Contain(new KeyValuePair<string, string>("From", "+16125550199"));
+    }
+
+    [Test]
     public async Task SendReturnsFailureWhenTwilioRejectsRequest()
     {
         var httpClient = new FakeTwilioHttpClient(HttpStatusCode.Unauthorized, """{"code":20003,"message":"Authenticate","status":401}""");
@@ -119,12 +140,12 @@ public class TwilioSmsDeliveryServiceTests
     };
 
     private static TwilioSmsDeliveryService CreateService(SmsConfiguration configuration)
-        => new(NullLogger<TwilioSmsDeliveryService>.Instance, Options.Create(configuration));
+        => new(NullLogger<TwilioSmsDeliveryService>.Instance, new TestOptionsMonitor<SmsConfiguration>(configuration));
 
     private static TwilioSmsDeliveryService CreateService(SmsConfiguration configuration, FakeTwilioHttpClient httpClient)
     {
         var client = TwilioSmsDeliveryService.CreateClient(configuration, httpClient);
-        return new(NullLogger<TwilioSmsDeliveryService>.Instance, Options.Create(configuration), client);
+        return new(NullLogger<TwilioSmsDeliveryService>.Instance, new TestOptionsMonitor<SmsConfiguration>(configuration), client);
     }
 
     private sealed class FakeTwilioHttpClient(HttpStatusCode statusCode, string content) : TwilioHttpClient

@@ -11,26 +11,38 @@ namespace Arbiter.Communication.Twilio;
 /// <summary>
 /// Provides an implementation of <see cref="IEmailDeliveryService"/> that delivers emails using SendGrid.
 /// </summary>
+/// <remarks>
+/// The <see cref="EmailConfiguration.RecipientOverride"/> is read from the options monitor on each send, so a
+/// configuration reload applies to the next email. The API key belongs to <see cref="ISendGridClient"/>, which this
+/// singleton keeps for the application's lifetime; changing it requires a restart.
+/// </remarks>
 public partial class SendGridEmailDeliveryService : IEmailDeliveryService
 {
     private readonly ILogger<SendGridEmailDeliveryService> _logger;
     private readonly ISendGridClient _sendGridClient;
-    private readonly IOptions<EmailConfiguration> _options;
+    private readonly IOptionsMonitor<EmailConfiguration> _options;
+    private readonly string _optionsName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SendGridEmailDeliveryService"/> class.
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and error messages.</param>
     /// <param name="sendGridClient">The SendGrid client used to send emails.</param>
-    /// <param name="options">The email configuration options.</param>
+    /// <param name="options">The monitor of the email configuration options.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="EmailConfiguration"/> options to use, such as the key of keyed email services;
+    /// <see langword="null"/> for the default options.
+    /// </param>
     public SendGridEmailDeliveryService(
         ILogger<SendGridEmailDeliveryService> logger,
         ISendGridClient sendGridClient,
-        IOptions<EmailConfiguration> options)
+        IOptionsMonitor<EmailConfiguration> options,
+        string? optionsName = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _sendGridClient = sendGridClient ?? throw new ArgumentNullException(nameof(sendGridClient));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _optionsName = optionsName ?? Options.DefaultName;
     }
 
     /// <summary>
@@ -191,7 +203,7 @@ public partial class SendGridEmailDeliveryService : IEmailDeliveryService
     /// <returns>The modified email message with the overridden recipient.</returns>
     private EmailMessage OverrideRecipient(EmailMessage emailMessage)
     {
-        var recipientOverride = _options.Value.RecipientOverride;
+        var recipientOverride = _options.Get(_optionsName).RecipientOverride;
         if (string.IsNullOrWhiteSpace(recipientOverride))
             return emailMessage;
 

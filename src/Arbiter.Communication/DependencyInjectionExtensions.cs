@@ -183,7 +183,7 @@ public static class DependencyInjectionExtensions
     /// Resolve with <c>[FromKeyedServices("key")] IEmailTemplateService</c> or
     /// <see cref="ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService{T}(IServiceProvider, object?)"/>.
     /// A keyed <see cref="IEmailDeliveryService"/> must also be registered, see
-    /// <see cref="AddKeyedEmailDelivery(IServiceCollection, string, Func{IServiceProvider, IOptions{EmailConfiguration}, IEmailDeliveryService}, Action{EmailConfiguration}?)"/>.
+    /// <see cref="AddKeyedEmailDelivery(IServiceCollection, string, Func{IServiceProvider, IOptionsMonitor{EmailConfiguration}, string, IEmailDeliveryService}, Action{EmailConfiguration}?)"/>.
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="services"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown if <paramref name="serviceKey"/> is <see langword="null"/> or empty.</exception>
@@ -208,9 +208,10 @@ public static class DependencyInjectionExtensions
             .TryAddKeyedSingleton<IEmailTemplateService>(serviceKey, (sp, _) =>
                 new EmailTemplateService(
                     logger: sp.GetRequiredService<ILogger<EmailTemplateService>>(),
-                    options: GetEmailOptions(sp, serviceKey),
+                    options: sp.GetRequiredService<IOptionsMonitor<EmailConfiguration>>(),
                     templateService: sp.GetRequiredService<ITemplateService>(),
-                    deliveryService: sp.GetRequiredKeyedService<IEmailDeliveryService>(serviceKey)
+                    deliveryService: sp.GetRequiredKeyedService<IEmailDeliveryService>(serviceKey),
+                    optionsName: serviceKey
                 )
             );
 
@@ -227,19 +228,28 @@ public static class DependencyInjectionExtensions
     /// bound from the <c>Email:{serviceKey}</c> configuration section.
     /// </param>
     /// <param name="factory">
-    /// A factory function to create the <see cref="IEmailDeliveryService"/> instance from the
-    /// <see cref="EmailConfiguration"/> options of this <paramref name="serviceKey"/>.
+    /// A factory function to create the <see cref="IEmailDeliveryService"/> instance. It receives the service provider,
+    /// the <see cref="EmailConfiguration"/> options monitor and the options name, which is <paramref name="serviceKey"/>.
+    /// Read the options with <see cref="IOptionsMonitor{TOptions}.Get(string)"/> on each send so a configuration reload is applied.
     /// </param>
     /// <param name="configureOptions">
     /// An optional delegate to configure the <see cref="EmailConfiguration"/> options for this <paramref name="serviceKey"/>.
     /// </param>
     /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// services.AddKeyedEmailDelivery("Sales", (sp, options, optionsName) => new SmtpEmailDeliveryService(
+    ///     sp.GetRequiredService&lt;ILogger&lt;SmtpEmailDeliveryService&gt;&gt;(),
+    ///     options,
+    ///     optionsName));
+    /// </code>
+    /// </example>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="services"/> or <paramref name="factory"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown if <paramref name="serviceKey"/> is <see langword="null"/> or empty.</exception>
     public static IServiceCollection AddKeyedEmailDelivery(
         this IServiceCollection services,
         string serviceKey,
-        Func<IServiceProvider, IOptions<EmailConfiguration>, IEmailDeliveryService> factory,
+        Func<IServiceProvider, IOptionsMonitor<EmailConfiguration>, string, IEmailDeliveryService> factory,
         Action<EmailConfiguration>? configureOptions = null)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -248,7 +258,8 @@ public static class DependencyInjectionExtensions
 
         services.AddKeyedEmailServices(serviceKey, configureOptions);
 
-        services.TryAddKeyedSingleton(serviceKey, (sp, _) => factory(sp, GetEmailOptions(sp, serviceKey)));
+        services.TryAddKeyedSingleton(serviceKey, (sp, _) =>
+            factory(sp, sp.GetRequiredService<IOptionsMonitor<EmailConfiguration>>(), serviceKey));
 
         return services;
     }
@@ -312,9 +323,10 @@ public static class DependencyInjectionExtensions
 
         return services.AddKeyedEmailDelivery(
             serviceKey: serviceKey,
-            factory: (sp, options) => new SmtpEmailDeliveryService(
+            factory: (sp, options, optionsName) => new SmtpEmailDeliveryService(
                 logger: sp.GetRequiredService<ILogger<SmtpEmailDeliveryService>>(),
-                emailOptions: options
+                emailOptions: options,
+                optionsName: optionsName
             ),
             configureOptions: configureOptions);
     }
@@ -419,7 +431,7 @@ public static class DependencyInjectionExtensions
     /// Resolve with <c>[FromKeyedServices("key")] ISmsTemplateService</c> or
     /// <see cref="ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService{T}(IServiceProvider, object?)"/>.
     /// A keyed <see cref="ISmsDeliveryService"/> must also be registered, see
-    /// <see cref="AddKeyedSmsDeliver(IServiceCollection, string, Func{IServiceProvider, IOptions{SmsConfiguration}, ISmsDeliveryService}, Action{SmsConfiguration}?)"/>.
+    /// <see cref="AddKeyedSmsDeliver(IServiceCollection, string, Func{IServiceProvider, IOptionsMonitor{SmsConfiguration}, string, ISmsDeliveryService}, Action{SmsConfiguration}?)"/>.
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="services"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown if <paramref name="serviceKey"/> is <see langword="null"/> or empty.</exception>
@@ -444,9 +456,10 @@ public static class DependencyInjectionExtensions
             .TryAddKeyedSingleton<ISmsTemplateService>(serviceKey, (sp, _) =>
                 new SmsTemplateService(
                     logger: sp.GetRequiredService<ILogger<SmsTemplateService>>(),
-                    options: GetSmsOptions(sp, serviceKey),
+                    options: sp.GetRequiredService<IOptionsMonitor<SmsConfiguration>>(),
                     templateService: sp.GetRequiredService<ITemplateService>(),
-                    deliveryService: sp.GetRequiredKeyedService<ISmsDeliveryService>(serviceKey)
+                    deliveryService: sp.GetRequiredKeyedService<ISmsDeliveryService>(serviceKey),
+                    optionsName: serviceKey
                 )
             );
 
@@ -463,8 +476,9 @@ public static class DependencyInjectionExtensions
     /// bound from the <c>Sms:{serviceKey}</c> configuration section.
     /// </param>
     /// <param name="factory">
-    /// A factory function to create the <see cref="ISmsDeliveryService"/> instance from the
-    /// <see cref="SmsConfiguration"/> options of this <paramref name="serviceKey"/>.
+    /// A factory function to create the <see cref="ISmsDeliveryService"/> instance. It receives the service provider,
+    /// the <see cref="SmsConfiguration"/> options monitor and the options name, which is <paramref name="serviceKey"/>.
+    /// Read the options with <see cref="IOptionsMonitor{TOptions}.Get(string)"/> on each send so a configuration reload is applied.
     /// </param>
     /// <param name="configureOptions">
     /// An optional delegate to configure the <see cref="SmsConfiguration"/> options for this <paramref name="serviceKey"/>.
@@ -475,7 +489,7 @@ public static class DependencyInjectionExtensions
     public static IServiceCollection AddKeyedSmsDeliver(
         this IServiceCollection services,
         string serviceKey,
-        Func<IServiceProvider, IOptions<SmsConfiguration>, ISmsDeliveryService> factory,
+        Func<IServiceProvider, IOptionsMonitor<SmsConfiguration>, string, ISmsDeliveryService> factory,
         Action<SmsConfiguration>? configureOptions = null)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -484,21 +498,9 @@ public static class DependencyInjectionExtensions
 
         services.AddKeyedSmsServices(serviceKey, configureOptions);
 
-        services.TryAddKeyedSingleton(serviceKey, (sp, _) => factory(sp, GetSmsOptions(sp, serviceKey)));
+        services.TryAddKeyedSingleton(serviceKey, (sp, _) =>
+            factory(sp, sp.GetRequiredService<IOptionsMonitor<SmsConfiguration>>(), serviceKey));
 
         return services;
-    }
-
-
-    private static OptionsWrapper<EmailConfiguration> GetEmailOptions(IServiceProvider serviceProvider, string serviceKey)
-    {
-        var optionsMonitor = serviceProvider.GetRequiredService<IOptionsMonitor<EmailConfiguration>>();
-        return new OptionsWrapper<EmailConfiguration>(optionsMonitor.Get(serviceKey));
-    }
-
-    private static OptionsWrapper<SmsConfiguration> GetSmsOptions(IServiceProvider serviceProvider, string serviceKey)
-    {
-        var optionsMonitor = serviceProvider.GetRequiredService<IOptionsMonitor<SmsConfiguration>>();
-        return new OptionsWrapper<SmsConfiguration>(optionsMonitor.Get(serviceKey));
     }
 }

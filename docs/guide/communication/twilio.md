@@ -196,10 +196,10 @@ public class ReceiptService(
 ```
 
 Keyed services are independent of the default `ISmsTemplateService` registered with `AddTwilioSmsDeliver`, both can be used in the same application.
-Other delivery services can be keyed with `AddKeyedSmsDeliver`, the factory receives the `SmsConfiguration` options for the key:
+Other delivery services can be keyed with `AddKeyedSmsDeliver`. The factory receives the `IOptionsMonitor<SmsConfiguration>` and the options name, which is the key; read the options with `options.Get(optionsName)` on each send so a configuration reload is applied:
 
 ```csharp
-services.AddKeyedSmsDeliver("test", (serviceProvider, options) => new MemorySmsDeliverService());
+services.AddKeyedSmsDeliver("test", (serviceProvider, options, optionsName) => new MemorySmsDeliverService());
 ```
 
 ### Multiple SendGrid Accounts
@@ -237,10 +237,10 @@ public class InvoiceService([FromKeyedServices("Sales")] IEmailTemplateService e
 
 Each key has its own `ISendGridClient`, resolvable with `[FromKeyedServices("Sales")] ISendGridClient`, using the named `HttpClient` `SendGrid:{key}`.
 Customize the `HttpClient` for a key with `services.AddHttpClient("SendGrid:Sales")`.
-Other email delivery services can be keyed with `AddKeyedEmailDelivery`, the factory receives the `EmailConfiguration` options for the key:
+Other email delivery services can be keyed with `AddKeyedEmailDelivery`. The factory receives the `IOptionsMonitor<EmailConfiguration>` and the options name, which is the key; read the options with `options.Get(optionsName)` on each send so a configuration reload is applied:
 
 ```csharp
-services.AddKeyedEmailDelivery("test", (serviceProvider, options) => new MemoryEmailDeliverService());
+services.AddKeyedEmailDelivery("test", (serviceProvider, options, optionsName) => new MemoryEmailDeliverService());
 ```
 
 ## Usage Examples

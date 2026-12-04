@@ -8,8 +8,8 @@ namespace Arbiter.Server;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Diagnostics routes expose sensitive operational information. The configuration and cache clear routes are
-/// disabled by default and must be explicitly enabled.
+/// Diagnostics routes expose sensitive operational information. The configuration, configuration reload and cache
+/// clear routes are disabled by default and must be explicitly enabled.
 /// </para>
 /// <para>
 /// Routes added by other packages, such as the <c>health-check</c> route of Arbiter.CommandQuery.Endpoints, require
@@ -27,6 +27,17 @@ public class DiagnosticsEndpointOptions
     /// configuration providers. It is disabled by default and should be restricted to administrators.
     /// </remarks>
     public bool ConfigurationEnabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the <c>config-reload</c> route is exposed.
+    /// </summary>
+    /// <value><see langword="true"/> to expose the route; otherwise <see langword="false"/>. The default is <see langword="false"/>.</value>
+    /// <remarks>
+    /// This route reloads every configuration provider, such as Azure Key Vault, and signals the configuration
+    /// change so options monitors pick up the new values. Each request calls the remote configuration sources,
+    /// which can be throttled. It is disabled by default and should be restricted to administrators.
+    /// </remarks>
+    public bool ConfigurationReloadEnabled { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the <c>claims-check</c> route is exposed.
@@ -74,6 +85,12 @@ public class DiagnosticsEndpointOptions
     public string? ConfigurationPolicy { get; set; }
 
     /// <summary>
+    /// Gets or sets the authorization policy name for the <c>config-reload</c> route.
+    /// </summary>
+    /// <value>The authorization policy name, or <see langword="null"/> to use <see cref="AuthorizationPolicy"/>.</value>
+    public string? ConfigurationReloadPolicy { get; set; }
+
+    /// <summary>
     /// Gets or sets the authorization policy name for the <c>claims-check</c> route.
     /// </summary>
     /// <value>The authorization policy name, or <see langword="null"/> to use <see cref="AuthorizationPolicy"/>.</value>
@@ -100,6 +117,12 @@ public class DiagnosticsEndpointOptions
     /// </summary>
     /// <remarks>The action is invoked after <see cref="ConfigureEndpoint"/>.</remarks>
     public Action<RouteHandlerBuilder>? ConfigureConfigurationEndpoint { get; set; }
+
+    /// <summary>
+    /// Gets or sets an action used to further customize the <c>config-reload</c> route.
+    /// </summary>
+    /// <remarks>The action is invoked after <see cref="ConfigureEndpoint"/>.</remarks>
+    public Action<RouteHandlerBuilder>? ConfigureConfigurationReloadEndpoint { get; set; }
 
     /// <summary>
     /// Gets or sets an action used to further customize the <c>claims-check</c> route.

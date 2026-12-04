@@ -37,8 +37,8 @@ public static class DependencyInjectionExtensions
 
         services.AddSendGrid((serviceProvider, options) =>
         {
-            var configuration = serviceProvider.GetRequiredService<IOptions<EmailConfiguration>>();
-            options.ApiKey = configuration.Value.ServiceKey ?? configuration.Value.Password;
+            var configuration = serviceProvider.GetRequiredService<IOptionsMonitor<EmailConfiguration>>().CurrentValue;
+            options.ApiKey = configuration.ServiceKey ?? configuration.Password;
         });
 
         return services;
@@ -120,10 +120,11 @@ public static class DependencyInjectionExtensions
 
         return services.AddKeyedEmailDelivery(
             serviceKey: serviceKey,
-            factory: (sp, options) => new SendGridEmailDeliveryService(
+            factory: (sp, options, optionsName) => new SendGridEmailDeliveryService(
                 logger: sp.GetRequiredService<ILogger<SendGridEmailDeliveryService>>(),
                 sendGridClient: sp.GetRequiredKeyedService<ISendGridClient>(serviceKey),
-                options: options
+                options: options,
+                optionsName: optionsName
             ),
             configureOptions: configureOptions);
     }
@@ -149,7 +150,7 @@ public static class DependencyInjectionExtensions
             .TryAddSingleton<ISmsDeliveryService>(sp =>
                 new TwilioSmsDeliveryService(
                     logger: sp.GetRequiredService<ILogger<TwilioSmsDeliveryService>>(),
-                    options: sp.GetRequiredService<IOptions<SmsConfiguration>>()
+                    options: sp.GetRequiredService<IOptionsMonitor<SmsConfiguration>>()
                 )
             );
 
@@ -190,9 +191,10 @@ public static class DependencyInjectionExtensions
 
         return services.AddKeyedSmsDeliver(
             serviceKey: serviceKey,
-            factory: (sp, options) => new TwilioSmsDeliveryService(
+            factory: (sp, options, optionsName) => new TwilioSmsDeliveryService(
                 logger: sp.GetRequiredService<ILogger<TwilioSmsDeliveryService>>(),
-                options: options
+                options: options,
+                optionsName: optionsName
             ),
             configureOptions: configureOptions);
     }

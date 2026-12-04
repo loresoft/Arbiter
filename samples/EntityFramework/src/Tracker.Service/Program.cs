@@ -86,6 +86,7 @@ public static class Program
             {
                 // sample application opts in to the sensitive diagnostics routes
                 options.ConfigurationEnabled = true;
+                options.ConfigurationReloadEnabled = true;
                 options.CacheClearEnabled = true;
                 options.AuthorizationPolicy = SecurityKeyAuthenticationDefaults.AuthenticationScheme;
 

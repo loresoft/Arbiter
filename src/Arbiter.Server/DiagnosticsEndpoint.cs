@@ -20,8 +20,8 @@ namespace Arbiter.Server;
 /// <param name="options">The options used to control which routes are exposed and how they are authorized.</param>
 /// <remarks>
 /// <para>
-/// Routes are exposed based on <see cref="DiagnosticsEndpointOptions"/>. The <c>config-debugger</c> and
-/// <c>cache-clear</c> routes are disabled unless explicitly enabled. By default, all exposed routes require the
+/// Routes are exposed based on <see cref="DiagnosticsEndpointOptions"/>. The <c>config-debugger</c>,
+/// <c>config-reload</c> and <c>cache-clear</c> routes are disabled unless explicitly enabled. By default, all exposed routes require the
 /// prebuilt <see cref="LocalhostAuthorizationDefaults.PolicyName"/> authorization policy, which restricts access to
 /// requests originating from a loopback address.
 /// </para>
@@ -67,6 +67,17 @@ public partial class DiagnosticsEndpoint(
             _options.ApplyConventions(route, _options.ConfigurationPolicy, _options.ConfigureConfigurationEndpoint);
         }
 
+        if (_options.ConfigurationReloadEnabled)
+        {
+            var route = builder
+                .MapGet("config-reload", ConfigurationReload)
+                .WithTags("Diagnostics")
+                .WithSummary("Reload configuration")
+                .WithDescription("Reload configuration from all configuration providers");
+
+            _options.ApplyConventions(route, _options.ConfigurationReloadPolicy, _options.ConfigureConfigurationReloadEndpoint);
+        }
+
         if (_options.ClaimsCheckEnabled)
         {
             var route = builder
@@ -92,6 +103,7 @@ public partial class DiagnosticsEndpoint(
         LogDiagnosticsRoutesMapped(
             _logger,
             _options.ConfigurationEnabled,
+            _options.ConfigurationReloadEnabled,
             _options.ClaimsCheckEnabled,
             _options.CacheClearEnabled);
     }
@@ -115,6 +127,47 @@ public partial class DiagnosticsEndpoint(
         {
             IReadOnlyList<ConfigurationEntry> entries = ReadConfiguration(configuration);
             return TypedResults.Ok(entries);
+        }
+        catch (Exception ex)
+        {
+            LogEndPointException(_logger, ex, ex.Message);
+
+            var details = ex.ToProblemDetails(httpContext);
+            return TypedResults.Problem(details);
+        }
+    }
+
+    /// <summary>
+    /// Reloads the configuration from every configuration provider, such as Azure Key Vault, and signals the change.
+    /// </summary>
+    /// <param name="httpContext">The HTTP context for the current request.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <param name="user">The current user principal.</param>
+    /// <returns>A result indicating whether the configuration was reloaded.</returns>
+    /// <remarks>
+    /// <see cref="IConfigurationRoot.Reload"/> loads each provider in turn and then triggers the configuration
+    /// change token, so <see cref="IOptionsMonitor{TOptions}"/> and <see cref="IOptionsSnapshot{TOptions}"/>
+    /// pick up the new values. <see cref="IOptions{TOptions}"/> values are cached for the application's lifetime
+    /// and are not refreshed.
+    /// </remarks>
+    private IResult ConfigurationReload(
+        HttpContext httpContext,
+        [FromServices] IConfiguration configuration,
+        ClaimsPrincipal? user = default)
+    {
+        LogConfigurationReloadRequested(_logger, user?.Identity?.Name ?? "anonymous");
+
+        try
+        {
+            if (configuration is not IConfigurationRoot root)
+            {
+                LogConfigurationRootUnavailable(_logger);
+                return TypedResults.NoContent();
+            }
+
+            root.Reload();
+
+            return TypedResults.Ok("Configuration reloaded by request");
         }
         catch (Exception ex)
         {
@@ -280,10 +333,11 @@ public partial class DiagnosticsEndpoint(
     }
 
 
-    [LoggerMessage(1, LogLevel.Information, "Diagnostics routes mapped; config-debugger: {ConfigurationEnabled}, claims-check: {ClaimsCheckEnabled}, cache-clear: {CacheClearEnabled}")]
+    [LoggerMessage(1, LogLevel.Information, "Diagnostics routes mapped; config-debugger: {ConfigurationEnabled}, config-reload: {ConfigurationReloadEnabled}, claims-check: {ClaimsCheckEnabled}, cache-clear: {CacheClearEnabled}")]
     static partial void LogDiagnosticsRoutesMapped(
         ILogger logger,
         bool configurationEnabled,
+        bool configurationReloadEnabled,
         bool claimsCheckEnabled,
         bool cacheClearEnabled);
 
@@ -302,6 +356,9 @@ public partial class DiagnosticsEndpoint(
     [LoggerMessage(7, LogLevel.Error, "Error processing request: {ErrorMessage}")]
     static partial void LogEndPointException(ILogger logger, Exception exception, string errorMessage);
 
-    [LoggerMessage(8, LogLevel.Warning, "Configuration is not an IConfigurationRoot. Unable to retrieve provider information.")]
+    [LoggerMessage(8, LogLevel.Warning, "Configuration is not an IConfigurationRoot. Unable to access the configuration providers.")]
     static partial void LogConfigurationRootUnavailable(ILogger logger);
+
+    [LoggerMessage(9, LogLevel.Information, "Configuration reload requested by {UserName}")]
+    static partial void LogConfigurationReloadRequested(ILogger logger, string userName);
 }

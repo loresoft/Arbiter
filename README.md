@@ -617,7 +617,7 @@ ASP.NET Core server infrastructure that depends only on the `Microsoft.AspNetCor
 
 - `IEndpointRoute` and `MapEndpointRoutes` for modular Minimal API route registration
 - `UseRequestLogging` and `UseClaimLogging` middleware with logging scopes and activity tags for the user name, id, login provider and authentication method, plus any claims you include
-- `AddDiagnosticRoutes` for the `claims-check`, `config-debugger` and `cache-clear` routes, secured by the localhost authorization policy, with configurable redaction of header, cookie and claim values
+- `AddDiagnosticRoutes` for the `claims-check`, `config-debugger`, `config-reload` and `cache-clear` routes, secured by the localhost authorization policy, with configurable redaction of header, cookie and claim values
 - `ProblemDetailsExtensions` for consistent problem details error responses, with the status code and errors read from `Exception.Data` and exception details included only in Development unless `ProblemDetailsExceptionOptions` says otherwise
 - `ForwardedHeadersOptionsSetup` to configure the forwarded headers middleware, such as the client address header and trusted proxy networks, from the `ForwardedHeaders` configuration section
 
@@ -705,7 +705,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Add endpoint services
 builder.Services.AddEndpointRoutes();
 
-// Optional: config-debugger, health-check, claims-check and cache-clear routes
+// Optional: config-debugger, config-reload, health-check, claims-check and cache-clear routes
 builder.Services.AddDiagnosticRoutes();
 
 var app = builder.Build();
@@ -1093,6 +1093,9 @@ JSON Patch support is removed from every package:
 - `RequestLoggingOptions.IncludeRequestBody` changed from `bool` to the `RequestBodyLogging` enum (`Never`, `Always`, `OnError`). Replace `true` with `RequestBodyLogging.Always`, including in configuration files.
 - `ITemplateService.ApplyTemplate<TModel>(source, model)` is now `ApplyTemplate<TModel>(templateName, source, model)`. Parsed templates are cached by `templateName` for the lifetime of the service; pass `null` to parse without caching.
 - The `BaseAddressResolver` constructors take an `IOptions<EnvironmentOptions>`, registered by `AddEnvironmentOptions`, `AddCommandQuery` or `AddEndpointRoutes`.
+- The communication services take an `IOptionsMonitor<EmailConfiguration>` or `IOptionsMonitor<SmsConfiguration>` in place of `IOptions<T>`, followed by an optional `optionsName` for keyed services, so a configuration reload applies to the next message. This covers `EmailTemplateService`, `SmsTemplateService`, `SmtpEmailDeliveryService`, `SendGridEmailDeliveryService`, `TwilioSmsDeliveryService`, `AzureEmailDeliveryService`, `AzureSmsDeliveryService` and `GraphEmailDeliverService`. In tests, replace `Options.Create(configuration)` with an `IOptionsMonitor<T>`.
+- `EmailTemplateService.Options` is the current `EmailConfiguration`, not an `IOptions<EmailConfiguration>`. Replace `Options.Value.FromName` with `Options.FromName`.
+- The `AddKeyedEmailDelivery` and `AddKeyedSmsDeliver` factories receive the options monitor and the options name: replace `(serviceProvider, options) => ...` with `(serviceProvider, options, optionsName) => ...` and read `options.Get(optionsName)`.
 - `AddMessagePackOptions`, see [MessagePack options and custom serialization code](#messagepack-options-and-custom-serialization-code).
 
 #### Behavior changes

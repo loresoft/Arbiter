@@ -17,14 +17,22 @@ namespace Arbiter.Communication.Twilio;
 /// Provides an implementation of <see cref="ISmsDeliveryService"/> that delivers SMS messages using Twilio.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Each instance sends through its own <see cref="ITwilioRestClient"/>, the process wide <c>TwilioClient</c> is not used.
 /// This allows multiple Twilio accounts in one application, see
 /// <see cref="DependencyInjectionExtensions.AddKeyedTwilioSmsDeliver(Microsoft.Extensions.DependencyInjection.IServiceCollection, string, Action{SmsConfiguration}?)"/>.
+/// </para>
+/// <para>
+/// The <see cref="SmsConfiguration.SenderNumber"/> is read from the options monitor on each send, so a configuration
+/// reload applies to the next message. The credentials belong to the <see cref="ITwilioRestClient"/>, created once
+/// for the instance; changing them requires a restart.
+/// </para>
 /// </remarks>
 public partial class TwilioSmsDeliveryService : ISmsDeliveryService
 {
     private readonly ILogger<TwilioSmsDeliveryService> _logger;
-    private readonly IOptions<SmsConfiguration> _options;
+    private readonly IOptionsMonitor<SmsConfiguration> _options;
+    private readonly string _optionsName;
     private readonly ITwilioRestClient _twilioClient;
 
     /// <summary>
@@ -32,10 +40,14 @@ public partial class TwilioSmsDeliveryService : ISmsDeliveryService
     /// Creates a Twilio client for this instance with credentials from configuration.
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and error messages.</param>
-    /// <param name="options">The SMS configuration options, including Twilio credentials and sender number.</param>
+    /// <param name="options">The monitor of the SMS configuration options, including Twilio credentials and sender number.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="SmsConfiguration"/> options to use, such as the key of keyed SMS services;
+    /// <see langword="null"/> for the default options.
+    /// </param>
     /// <exception cref="InvalidOperationException">Thrown if the Twilio credentials are not configured.</exception>
-    public TwilioSmsDeliveryService(ILogger<TwilioSmsDeliveryService> logger, IOptions<SmsConfiguration> options)
-        : this(logger, options, CreateClient(options?.Value ?? throw new ArgumentNullException(nameof(options))))
+    public TwilioSmsDeliveryService(ILogger<TwilioSmsDeliveryService> logger, IOptionsMonitor<SmsConfiguration> options, string? optionsName = null)
+        : this(logger, options, CreateClient(GetOptions(options, optionsName)), optionsName)
     {
     }
 
@@ -44,15 +56,24 @@ public partial class TwilioSmsDeliveryService : ISmsDeliveryService
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and error messages.</param>
     /// <param name="options">
-    /// The SMS configuration options. Only <see cref="SmsConfiguration.SenderNumber"/> is used, the credentials
-    /// of <paramref name="twilioClient"/> are used to send messages.
+    /// The monitor of the SMS configuration options. Only <see cref="SmsConfiguration.SenderNumber"/> is used, the
+    /// credentials of <paramref name="twilioClient"/> are used to send messages.
     /// </param>
     /// <param name="twilioClient">The Twilio client used to send messages.</param>
-    public TwilioSmsDeliveryService(ILogger<TwilioSmsDeliveryService> logger, IOptions<SmsConfiguration> options, ITwilioRestClient twilioClient)
+    /// <param name="optionsName">
+    /// The name of the <see cref="SmsConfiguration"/> options to use, such as the key of keyed SMS services;
+    /// <see langword="null"/> for the default options.
+    /// </param>
+    public TwilioSmsDeliveryService(
+        ILogger<TwilioSmsDeliveryService> logger,
+        IOptionsMonitor<SmsConfiguration> options,
+        ITwilioRestClient twilioClient,
+        string? optionsName = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _twilioClient = twilioClient ?? throw new ArgumentNullException(nameof(twilioClient));
+        _optionsName = optionsName ?? Options.DefaultName;
     }
 
     /// <summary>
@@ -77,7 +98,7 @@ public partial class TwilioSmsDeliveryService : ISmsDeliveryService
 
         var senderNumber = !string.IsNullOrEmpty(message.Sender)
             ? message.Sender
-            : _options.Value.SenderNumber;
+            : _options.Get(_optionsName).SenderNumber;
 
         LogSendingSms(_logger, message.Recipient, senderNumber, truncatedMessage);
 
@@ -129,6 +150,13 @@ public partial class TwilioSmsDeliveryService : ISmsDeliveryService
             password: configuration.Password,
             accountSid: accountSid,
             httpClient: httpClient);
+    }
+
+    private static SmsConfiguration GetOptions(IOptionsMonitor<SmsConfiguration> options, string? optionsName)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        return options.Get(optionsName ?? Options.DefaultName);
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Sending SMS to '{Recipient}' from '{Sender}' with message '{Message}' using Twilio")]

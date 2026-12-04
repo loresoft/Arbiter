@@ -408,7 +408,8 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Services.AddProblemDetails(ProblemDetailsExtensions.Configure);
 
 // diagnostics routes, restricted to localhost by default; claims-check redacts credential headers and
-// cookies, while the config-debugger and cache-clear routes must be enabled
+// cookies, while the config-debugger, config-reload and cache-clear routes must be enabled; config-reload
+// reloads every configuration provider, such as Azure Key Vault
 builder.Services.AddDiagnosticRoutes(options =>
 {
     options.ConfigurationEnabled = true;
