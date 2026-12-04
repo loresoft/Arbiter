@@ -62,7 +62,6 @@ services.AddEntityPagedQuery      <ProductReadModel,         MyHandler>();
 
 services.AddEntityCreateCommand<IMongoEntityRepository<Product>, Product, string, ProductReadModel, ProductCreateModel>();
 services.AddEntityUpdateCommand<IMongoEntityRepository<Product>, Product, string, ProductReadModel, ProductUpdateModel>();
-services.AddEntityPatchCommand <IMongoEntityRepository<Product>, Product, string, ProductReadModel>();
 services.AddEntityDeleteCommand<IMongoEntityRepository<Product>, Product, string, ProductReadModel>();
 ```
 

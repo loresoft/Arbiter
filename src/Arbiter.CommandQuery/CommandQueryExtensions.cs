@@ -342,29 +342,6 @@ public static class CommandQueryExtensions
     }
 
     /// <summary>
-    /// Adds the entity patch behaviors to the service collection.
-    /// </summary>
-    /// <typeparam name="TKey">The key type for the entity model.</typeparam>
-    /// <typeparam name="TEntity">The type of entity being operated on.</typeparam>
-    /// <typeparam name="TReadModel">The type of the read model.</typeparam>
-    /// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
-    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
-    /// <remarks>
-    /// This method registers change notification behaviors for patch operations.
-    /// Pipeline behaviors are registered in the order they should execute.
-    /// </remarks>
-    public static IServiceCollection AddEntityPatchBehaviors<TKey, TEntity, TReadModel>(this IServiceCollection services)
-        where TEntity : class, IHaveIdentifier<TKey>, new()
-    {
-        ArgumentNullException.ThrowIfNull(services);
-
-        // pipeline registration, run in order registered
-        services.AddTransient<IPipelineBehavior<EntityPatchCommand<TKey, TReadModel>, TReadModel>, EntityChangeNotificationBehavior<TKey, TEntity, TReadModel>>();
-
-        return services;
-    }
-
-    /// <summary>
     /// Adds the entity delete behaviors to the service collection.
     /// </summary>
     /// <typeparam name="TKey">The key type for the entity model.</typeparam>

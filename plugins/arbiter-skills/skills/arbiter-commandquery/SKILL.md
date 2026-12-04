@@ -1,6 +1,6 @@
 ---
 name: arbiter-commandquery
-description: Use when working with Arbiter's CQRS base layer — EntityQuery, EntityFilter, FilterOperators, SortDirections, EntityPagedQuery, EntityIdentifierQuery, EntityCreateCommand / EntityUpdateCommand / EntityPatchCommand / EntityDeleteCommand, or pipeline behaviors like validation, hybrid cache, audit, tenant, soft-delete. Trigger on AddCommandQuery, AddCommandValidation, AddEntityHybridCache.
+description: Use when working with Arbiter's CQRS base layer — EntityQuery, EntityFilter, FilterOperators, SortDirections, EntityPagedQuery, EntityIdentifierQuery, EntityCreateCommand / EntityUpdateCommand / EntityDeleteCommand, or pipeline behaviors like validation, hybrid cache, audit, tenant, soft-delete. Trigger on AddCommandQuery, AddCommandValidation, AddEntityHybridCache.
 ---
 
 # Arbiter.CommandQuery
@@ -37,7 +37,6 @@ services.AddMessagePackOptions();        // optional: configure MessagePack for 
 | `EntityPagedQuery<TReadModel>` | Filter + sort + (optional) page |
 | `EntityCreateCommand<TCreateModel, TReadModel>` | Insert |
 | `EntityUpdateCommand<TKey, TUpdateModel, TReadModel>` | Update; pass `upsert: true` for upsert |
-| `EntityPatchCommand<TKey, TReadModel>` | JSON Patch partial update |
 | `EntityDeleteCommand<TKey, TReadModel>` | Delete |
 
 All commands/queries take a `ClaimsPrincipal` as the first ctor arg.
@@ -112,7 +111,6 @@ Add per-entity behavior registrations only if you need extra pipeline stages bey
 services.AddEntityQueryBehaviors<int, ProductReadModel>();
 services.AddEntityCreateBehaviors<int, ProductReadModel, ProductCreateModel>();
 services.AddEntityUpdateBehaviors<int, ProductReadModel, ProductUpdateModel>();
-services.AddEntityPatchBehaviors<int, Product, ProductReadModel>();
 services.AddEntityDeleteBehaviors<int, Product, ProductReadModel>();
 ```
 

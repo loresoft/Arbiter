@@ -8,9 +8,6 @@ using Arbiter.Mediation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-using SystemTextJsonPatch;
-using SystemTextJsonPatch.Operations;
-
 using Task = System.Threading.Tasks.Task;
 
 namespace Arbiter.CommandQuery.EntityFramework.Tests.Acceptance;
@@ -102,38 +99,6 @@ public class EntityModifierTests : DatabaseTestBase
 
         upsertUpdateResult.Should().NotBeNull();
         upsertUpdateResult.Content.Should().Be("Update [Updated]");
-    }
-
-    [Test]
-    public async Task PatchAppliesModifiersWithUpdatedOperation()
-    {
-        var mediator = ServiceProvider.GetRequiredService<IMediator>();
-        var recorder = ServiceProvider.GetRequiredService<AuditModifierRecorder>();
-
-        var marker = AuditModifierRecorder.CreateMarker();
-        var createResult = await CreateAudit(mediator, marker);
-
-        var patchOperation = new Operation
-        {
-            Op = "replace",
-            Path = "/Content",
-            Value = "Patch",
-        };
-
-        var patchModel = new JsonPatchDocument();
-        patchModel.Operations.Add(patchOperation);
-
-        var patchCommand = new EntityPatchCommand<int, AuditReadModel>(MockPrincipal.Default, createResult.Id, patchModel);
-        var patchResult = await mediator.Send(patchCommand);
-
-        patchResult.Should().NotBeNull();
-        patchResult.Content.Should().Be("Patch [Updated]");
-
-        var invocations = recorder.GetInvocations(marker)
-            .Where(i => i.Operation == EntityChangeOperation.Updated)
-            .ToList();
-
-        invocations.Select(i => i.Modifier).Should().Equal(AuditFirstModifier.Name, AuditDefaultModifier.Name);
     }
 
     [Test]

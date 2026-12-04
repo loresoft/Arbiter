@@ -40,8 +40,6 @@ items:
         href: commands/create.md
       - name: Delete Command
         href: commands/delete.md
-      - name: Patch Command
-        href: commands/patch.md
       - name: Update Command
         href: commands/update.md
       - name: Base Command

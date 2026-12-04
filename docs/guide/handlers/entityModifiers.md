@@ -82,7 +82,6 @@ Every modifier receives the `EntityChangeOperation` being performed.
 | `EntityCreateCommandHandler` | `Created`  | After the entity is mapped, stamped with audit fields, and added to the `DbContext`       |
 | `EntityUpdateCommandHandler` | `Updated`  | After the model is mapped onto the existing entity and the update audit fields are set |
 | `EntityUpdateCommandHandler` | `Created`  | When upsert inserts a new entity, after it is added, mapped, and stamped                 |
-| `EntityPatchCommandHandler`  | `Updated`  | After the JSON patch is applied and the update audit fields are set                    |
 | `EntityDeleteCommandHandler` | `Deleted`  | Before the entity is removed, or before it is flagged as deleted when soft delete is used |
 
 In every case the modifiers run before `SaveChangesAsync`. Any changes they make to the entity, and any entities they add through the `DbContext`, are saved in the same call.
@@ -167,5 +166,4 @@ await dataContext.SaveChangesAsync(cancellationToken);
 - [Entity Framework Core Handlers](entityFramework.md)
 - [Create Command](../commands/create.md)
 - [Update Command](../commands/update.md)
-- [Patch Command](../commands/patch.md)
 - [Delete Command](../commands/delete.md)

@@ -24,7 +24,7 @@ public static class DomainServiceExtensions
     /// <remarks>
     /// The query pipeline applies registered <see cref="Pipeline.IQueryModifier{TEntity}"/> instances to entity queries,
     /// and registered <see cref="Pipeline.IEntityModifier{TEntity}"/> instances in the Entity Framework create, update,
-    /// patch, and delete command handlers before changes are saved.
+    /// and delete command handlers before changes are saved.
     /// </remarks>
     /// <seealso cref="Pipeline.IQueryPipeline"/>
     public static IServiceCollection AddQueryPipeline(this IServiceCollection services)
@@ -165,7 +165,6 @@ public static class DomainServiceExtensions
         services
             .AddEntityCreateCommand<TContext, TEntity, TKey, TReadModel, TCreateModel>()
             .AddEntityUpdateCommand<TContext, TEntity, TKey, TReadModel, TUpdateModel>()
-            .AddEntityPatchCommand<TContext, TEntity, TKey, TReadModel>()
             .AddEntityDeleteCommand<TContext, TEntity, TKey, TReadModel>();
 
         return services;
@@ -269,49 +268,6 @@ public static class DomainServiceExtensions
         services.TryAddTransient<IRequestHandler<EntityUpdateCommand<TKey, TUpdateModel, TReadModel>, TReadModel>, THandler>();
 
         services.AddEntityUpdateBehaviors<TKey, TReadModel, TUpdateModel>();
-
-        return services;
-    }
-
-
-    /// <summary>
-    /// Registers entity patch command with pipeline behaviors in the service collection.
-    /// </summary>
-    /// <typeparam name="TContext">The type of <see cref="DbContext"/>.</typeparam>
-    /// <typeparam name="TEntity">The type of entity being operated on by the <see cref="DbContext"/></typeparam>
-    /// <typeparam name="TKey">The key type for the data context entity</typeparam>
-    /// <typeparam name="TReadModel">The type of the read model.</typeparam>
-    /// <param name="services">The <see cref="IServiceCollection" /> to add services to.</param>
-    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
-    public static IServiceCollection AddEntityPatchCommand<TContext, TEntity, TKey, TReadModel>(this IServiceCollection services)
-        where TContext : DbContext
-        where TEntity : class, IHaveIdentifier<TKey>, new()
-    {
-        ArgumentNullException.ThrowIfNull(services);
-
-        CacheTagger.SetTag<TReadModel, TEntity>();
-
-        services.AddEntityPatchCommand<TKey, TReadModel, EntityPatchCommandHandler<TContext, TEntity, TKey, TReadModel>>();
-
-        services.AddEntityPatchBehaviors<TKey, TEntity, TReadModel>();
-
-        return services;
-    }
-
-    /// <summary>
-    /// Registers a custom entity patch command handler in the service collection.
-    /// </summary>
-    /// <typeparam name="TKey">The key type for the entity</typeparam>
-    /// <typeparam name="TReadModel">The type of the read model.</typeparam>
-    /// <typeparam name="THandler">The type of the custom command handler.</typeparam>
-    /// <param name="services">The <see cref="IServiceCollection" /> to add services to.</param>
-    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
-    public static IServiceCollection AddEntityPatchCommand<TKey, TReadModel, THandler>(this IServiceCollection services)
-        where THandler : class, IRequestHandler<EntityPatchCommand<TKey, TReadModel>, TReadModel>
-    {
-        ArgumentNullException.ThrowIfNull(services);
-
-        services.TryAddTransient<IRequestHandler<EntityPatchCommand<TKey, TReadModel>, TReadModel>, THandler>();
 
         return services;
     }

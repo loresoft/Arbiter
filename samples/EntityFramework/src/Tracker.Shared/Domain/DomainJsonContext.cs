@@ -32,7 +32,6 @@ namespace Tracker.Domain;
 [JsonSerializable(typeof(PriorityUpdateModel))]
 [JsonSerializable(typeof(EntityIdentifierQuery<int, PriorityUpdateModel>))]
 [JsonSerializable(typeof(EntityUpdateCommand<int, PriorityUpdateModel, PriorityReadModel>))]
-[JsonSerializable(typeof(EntityPatchCommand<int, PriorityReadModel>))]
 [JsonSerializable(typeof(EntityDeleteCommand<int, PriorityReadModel>))]
 // 'Status' Models, Commands and Queries
 [JsonSerializable(typeof(StatusReadModel))]
@@ -46,7 +45,6 @@ namespace Tracker.Domain;
 [JsonSerializable(typeof(StatusUpdateModel))]
 [JsonSerializable(typeof(EntityIdentifierQuery<int, StatusUpdateModel>))]
 [JsonSerializable(typeof(EntityUpdateCommand<int, StatusUpdateModel, StatusReadModel>))]
-[JsonSerializable(typeof(EntityPatchCommand<int, StatusReadModel>))]
 [JsonSerializable(typeof(EntityDeleteCommand<int, StatusReadModel>))]
 // 'Task' Models, Commands and Queries
 [JsonSerializable(typeof(TaskReadModel))]
@@ -60,7 +58,6 @@ namespace Tracker.Domain;
 [JsonSerializable(typeof(TaskUpdateModel))]
 [JsonSerializable(typeof(EntityIdentifierQuery<int, TaskUpdateModel>))]
 [JsonSerializable(typeof(EntityUpdateCommand<int, TaskUpdateModel, TaskReadModel>))]
-[JsonSerializable(typeof(EntityPatchCommand<int, TaskReadModel>))]
 [JsonSerializable(typeof(EntityDeleteCommand<int, TaskReadModel>))]
 // 'Tenant' Models, Commands and Queries
 [JsonSerializable(typeof(TenantReadModel))]
@@ -74,7 +71,6 @@ namespace Tracker.Domain;
 [JsonSerializable(typeof(TenantUpdateModel))]
 [JsonSerializable(typeof(EntityIdentifierQuery<int, TenantUpdateModel>))]
 [JsonSerializable(typeof(EntityUpdateCommand<int, TenantUpdateModel, TenantReadModel>))]
-[JsonSerializable(typeof(EntityPatchCommand<int, TenantReadModel>))]
 [JsonSerializable(typeof(EntityDeleteCommand<int, TenantReadModel>))]
 // 'User' Models, Commands and Queries
 [JsonSerializable(typeof(UserReadModel))]
@@ -88,7 +84,6 @@ namespace Tracker.Domain;
 [JsonSerializable(typeof(UserUpdateModel))]
 [JsonSerializable(typeof(EntityIdentifierQuery<int, UserUpdateModel>))]
 [JsonSerializable(typeof(EntityUpdateCommand<int, UserUpdateModel, UserReadModel>))]
-[JsonSerializable(typeof(EntityPatchCommand<int, UserReadModel>))]
 [JsonSerializable(typeof(EntityDeleteCommand<int, UserReadModel>))]
 // Common Models, Commands and Queries
 [JsonSerializable(typeof(EntityQuery))]

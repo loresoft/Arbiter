@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Arbiter.CommandQuery.Mvc;
 
 /// <summary>
-/// Provides a base class for API controllers that handle entity commands and exports, including create, update, delete, and patch operations, with CSV export functionality.
+/// Provides a base class for API controllers that handle entity commands and exports, including create, update, and delete operations, with CSV export functionality.
 /// </summary>
 /// <typeparam name="TKey">The type of the key used to identify entities.</typeparam>
 /// <typeparam name="TListModel">The type of the list model returned for queries.  Must implement <see cref="ISupportWriter{TListModel}"/> for CSV export.</typeparam>

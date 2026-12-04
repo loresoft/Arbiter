@@ -80,7 +80,6 @@ namespace Arbiter.CommandQuery.Commands;
 /// <seealso cref="EntityModelBase{TEntityModel, TReadModel}"/>
 /// <seealso cref="ICacheExpire"/>
 /// <seealso cref="EntityCreateCommand{TKey, TReadModel}"/>
-/// <seealso cref="EntityPatchCommand{TKey, TReadModel}"/>
 /// <seealso cref="EntityDeleteCommand{TKey, TReadModel}"/>
 [MessagePackObject(true)]
 public record EntityUpdateCommand<TKey, TUpdateModel, TReadModel>

@@ -1,5 +1,4 @@
 using Arbiter.CommandQuery.Commands;
-using Arbiter.CommandQuery.MongoDB.Tests.Data.Entities;
 using Arbiter.CommandQuery.MongoDB.Tests.Domain.Models;
 using Arbiter.CommandQuery.Queries;
 using Arbiter.Mapping;
@@ -8,9 +7,6 @@ using Arbiter.Mediation;
 using Microsoft.Extensions.DependencyInjection;
 
 using MongoDB.Bson;
-
-using SystemTextJsonPatch;
-using SystemTextJsonPatch.Operations;
 
 using Task = System.Threading.Tasks.Task;
 
@@ -62,23 +58,8 @@ public class AuditTests : DatabaseTestBase
         var listResult = await mediator.Send(listQuery);
         listResult.Should().NotBeNull();
 
-        // Patch Entity
-        var patchModel = new JsonPatchDocument();
-        patchModel.Operations.Add(new Operation<Audit>
-        {
-            Op = "replace",
-            Path = "/Content",
-            Value = "Patch Update"
-        });
-
-
-        var patchCommand = new EntityPatchCommand<string, AuditReadModel>(MockPrincipal.Default, key, patchModel);
-        var patchResult = await mediator.Send(patchCommand);
-        patchResult.Should().NotBeNull();
-        patchResult.Content.Should().Be("Patch Update");
-
         // Update Entity
-        var updateModel = mapper.Map<AuditReadModel, AuditUpdateModel>(patchResult);
+        var updateModel = mapper.Map<AuditReadModel, AuditUpdateModel>(identifierResult);
         updateModel.Content = "Update Command";
 
         var updateCommand = new EntityUpdateCommand<string, AuditUpdateModel, AuditReadModel>(MockPrincipal.Default, key, updateModel);

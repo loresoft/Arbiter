@@ -344,7 +344,6 @@ The library provides several pre-built commands and queries for common operation
 
 - `EntityCreateCommand<TKey, TCreateModel, TReadModel>` - Create new entities
 - `EntityUpdateCommand<TKey, TUpdateModel, TReadModel>` - Update existing entities (includes upsert)
-- `EntityPatchCommand<TKey, TReadModel>` - Partial updates to entities
 - `EntityDeleteCommand<TKey, TReadModel>` - Delete entities
 
 #### Example Usage
@@ -1056,6 +1055,13 @@ There are no type forwarders: update the `using` directives and rebuild any libr
 | `Arbiter.Communication.Extensions` (`StringExtensions`, `HashExtensions`)                            | The string helpers are in `Arbiter.Services.Extensions`. `ToXXHash3` has no replacement, use `System.IO.Hashing.XxHash3`            |
 | `DiagnosticsEndpointOptions.HealthCheckEnabled`, `HealthCheckPolicy`, `ConfigureHealthCheckEndpoint` | The `health-check` route is added by `AddEndpointRoutes` and uses `AuthorizationPolicy`                                             |
 | `CustomFormatterResolver`, `TypePreservingFormatter`                                                 | `MessagePackDefaults.DefaultFormatterFactory`                                                                                       |
+| `EntityPatchCommand` and its handlers, `AddEntityPatchCommand`, `AddEntityPatchBehaviors`            | None. Use `EntityUpdateCommand`, or add your own command and handler                                                                |
+
+JSON Patch support is removed from every package:
+
+- `EntityCommandEndpointBase` no longer maps `PATCH {id}`, and `EntityCommandControllerBase` no longer has the `Patch` action or `PatchCommand`. `PATCH` requests to those routes now return 405 Method Not Allowed.
+- `AddEntityCommands` no longer registers a patch handler.
+- Arbiter no longer references `SystemTextJsonPatch`. Code that uses `JsonPatchDocument` must reference the package directly.
 
 #### Signature changes
 

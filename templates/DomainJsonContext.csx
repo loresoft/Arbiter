@@ -83,7 +83,6 @@ private void GenerateClass()
             CodeBuilder.AppendLine($"[JsonSerializable(typeof({updateModel}))]");
             CodeBuilder.AppendLine($"[JsonSerializable(typeof(EntityIdentifierQuery<int, {updateModel}>))]");
             CodeBuilder.AppendLine($"[JsonSerializable(typeof(EntityUpdateCommand<int, {updateModel}, {readModel}>))]");
-            CodeBuilder.AppendLine($"[JsonSerializable(typeof(EntityPatchCommand<int, {readModel}>))]");
             CodeBuilder.AppendLine($"[JsonSerializable(typeof(EntityDeleteCommand<int, {readModel}>))]");
         }
     }

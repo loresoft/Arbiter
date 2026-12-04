@@ -164,7 +164,6 @@ Extends query functionality with full CRUD operations:
 - **POST /{prefix}** - Create new entity
 - **POST /{prefix}/{id}** - Upsert (create or update) entity
 - **PUT /{prefix}/{id}** - Update existing entity
-- **PATCH /{prefix}/{id}** - Partial update using JSON Patch
 - **DELETE /{prefix}/{id}** - Delete entity
 
 ```csharp
@@ -441,17 +440,6 @@ The endpoints follow standard HTTP status code conventions:
 - **500 Internal Server Error** - Server errors
 - **499 Client Closed Request** - Request cancellation
 
-## JSON Patch Support
-
-The `PATCH` endpoints support JSON Patch operations for partial updates:
-
-```json
-[
-  { "op": "replace", "path": "/name", "value": "New Product Name" },
-  { "op": "remove", "path": "/description" }
-]
-```
-
 ## OpenAPI Integration
 
 The endpoints automatically generate OpenAPI documentation with:
@@ -489,7 +477,6 @@ The package requires:
 - **Arbiter.CommandQuery** - Core CQRS functionality
 - **Arbiter.Server** - Endpoint routing, problem details, request logging and diagnostics
 - **Microsoft.AspNetCore.App** - ASP.NET Core framework
-- **SystemTextJsonPatch** - JSON Patch support (for PATCH operations)
 
 ## Performance Benefits
 

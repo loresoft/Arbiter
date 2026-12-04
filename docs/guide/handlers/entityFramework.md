@@ -21,7 +21,6 @@ This package provides pre-built handlers that implement the standard entity oper
 
 - **`EntityCreateCommandHandler`** - Create new entities with automatic audit tracking
 - **`EntityUpdateCommandHandler`** - Update existing entities with built-in upsert logic (Version 2.0)
-- **`EntityPatchCommandHandler`** - Apply partial updates using JSON patch documents
 - **`EntityDeleteCommandHandler`** - Delete entities with soft delete support
 
 ## Installation
@@ -87,7 +86,6 @@ services.AddEntityCommands<TrackerContext, Product, int, ProductReadModel, Produ
 services.AddEntityCreateCommand<TrackerContext, Product, int, ProductReadModel, ProductCreateModel>();
 services.AddEntityUpdateCommand<TrackerContext, Product, int, ProductReadModel, ProductUpdateModel>();
 services.AddEntityDeleteCommand<TrackerContext, Product, int, ProductReadModel>();
-services.AddEntityPatchCommand<TrackerContext, Product, int, ProductReadModel>();
 ```
 
 ## Entity Requirements
@@ -277,16 +275,6 @@ var updateModel = new ProductUpdateModel
 
 var command = new EntityUpsertCommand<int, ProductUpdateModel, ProductReadModel>(principal, productId, updateModel);
 var product = await mediator.Send(command);
-```
-
-#### Patch Entity
-
-```csharp
-var patchDocument = new JsonPatchDocument();
-patchDocument.Replace("/price", 999.99m);
-
-var command = new EntityPatchCommand<int, ProductReadModel>(principal, productId, patchDocument);
-var patchedProduct = await mediator.Send(command);
 ```
 
 #### Delete Entity

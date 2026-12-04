@@ -17,7 +17,6 @@ This package extends the core Arbiter.CommandQuery functionality by providing re
 - **RESTful API Endpoints**: Standard HTTP methods for CRUD operations
 - **Pagination Support**: Built-in support for paged queries
 - **CSV Export**: Export functionality for entity data
-- **JSON Patch Support**: Partial updates using JSON Patch
 - **Exception Handling**: JSON-formatted error responses
 
 ## Controller Base Classes
@@ -66,7 +65,6 @@ Extends query functionality with full CRUD operations:
 - **POST /api/[controller]** - Create new entity
 - **POST /api/[controller]/{id}** - Upsert (create or update) entity
 - **PUT /api/[controller]/{id}** - Update existing entity
-- **PATCH /api/[controller]/{id}** - Partial update using JSON Patch
 - **DELETE /api/[controller]/{id}** - Delete entity
 
 ```csharp
@@ -209,17 +207,6 @@ The controllers follow standard HTTP status code conventions:
 - **404 Not Found** - Entity not found (handled by underlying queries)
 - **500 Internal Server Error** - Server errors
 
-## JSON Patch Support
-
-The `PATCH` endpoints support JSON Patch operations for partial updates:
-
-```json
-[
-  { "op": "replace", "path": "/name", "value": "New Product Name" },
-  { "op": "remove", "path": "/description" }
-]
-```
-
 ## Query Parameters
 
 ### Filtering and Sorting
@@ -247,7 +234,6 @@ The package requires:
 - **Arbiter.CommandQuery** - Core CQRS functionality
 - **Arbiter.Server** - Exception middleware, problem details and request logging
 - **Microsoft.AspNetCore.App** - ASP.NET Core framework
-- **SystemTextJsonPatch** - JSON Patch support (for PATCH operations)
 
 ## Configuration
 

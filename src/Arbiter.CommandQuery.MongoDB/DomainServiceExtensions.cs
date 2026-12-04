@@ -145,7 +145,6 @@ public static class DomainServiceExtensions
         services
             .AddEntityCreateCommand<TRepository, TEntity, TKey, TReadModel, TCreateModel>()
             .AddEntityUpdateCommand<TRepository, TEntity, TKey, TReadModel, TUpdateModel>()
-            .AddEntityPatchCommand<TRepository, TEntity, TKey, TReadModel>()
             .AddEntityDeleteCommand<TRepository, TEntity, TKey, TReadModel>();
 
         return services;
@@ -249,50 +248,6 @@ public static class DomainServiceExtensions
         services.TryAddTransient<IRequestHandler<EntityUpdateCommand<TKey, TUpdateModel, TReadModel>, TReadModel>, THandler>();
 
         services.AddEntityUpdateBehaviors<TKey, TReadModel, TUpdateModel>();
-
-        return services;
-    }
-
-
-    /// <summary>
-    /// Registers entity patch command with pipeline behaviors in the service collection.
-    /// </summary>
-    /// <typeparam name="TRepository">The type of the MongoDB repository.</typeparam>
-    /// <typeparam name="TEntity">The type of the entity.</typeparam>
-    /// <typeparam name="TKey">The type of the entity's identifier.</typeparam>
-    /// <typeparam name="TReadModel">The type of the read model.</typeparam>
-    /// <param name="services">The <see cref="IServiceCollection" /> to add services to.</param>
-    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
-    public static IServiceCollection AddEntityPatchCommand<TRepository, TEntity, TKey, TReadModel>(this IServiceCollection services)
-        where TRepository : IMongoRepository<TEntity, TKey>
-        where TEntity : class, IHaveIdentifier<TKey>, new()
-    {
-        ArgumentNullException.ThrowIfNull(services);
-
-        CacheTagger.SetTag<TEntity>();
-        CacheTagger.SetTag<TReadModel, TEntity>();
-
-        services.AddEntityPatchCommand<TKey, TReadModel, EntityPatchCommandHandler<TRepository, TEntity, TKey, TReadModel>>();
-
-        services.AddEntityPatchBehaviors<TKey, TEntity, TReadModel>();
-
-        return services;
-    }
-
-    /// <summary>
-    /// Registers a custom entity patch command handler in the service collection.
-    /// </summary>
-    /// <typeparam name="TKey">The key type for the entity</typeparam>
-    /// <typeparam name="TReadModel">The type of the read model.</typeparam>
-    /// <typeparam name="THandler">The type of the custom command handler.</typeparam>
-    /// <param name="services">The <see cref="IServiceCollection" /> to add services to.</param>
-    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
-    public static IServiceCollection AddEntityPatchCommand<TKey, TReadModel, THandler>(this IServiceCollection services)
-        where THandler : class, IRequestHandler<EntityPatchCommand<TKey, TReadModel>, TReadModel>
-    {
-        ArgumentNullException.ThrowIfNull(services);
-
-        services.TryAddTransient<IRequestHandler<EntityPatchCommand<TKey, TReadModel>, TReadModel>, THandler>();
 
         return services;
     }

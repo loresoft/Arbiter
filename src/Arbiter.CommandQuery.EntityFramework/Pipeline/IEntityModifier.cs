@@ -12,7 +12,7 @@ namespace Arbiter.CommandQuery.EntityFramework.Pipeline;
 /// <remarks>
 /// <para>
 /// Entity modifiers are the save side counterpart of <see cref="IQueryModifier{TEntity}"/>. They are invoked by the
-/// Entity Framework create, update, patch, and delete command handlers after the entity has been mapped and audit
+/// Entity Framework create, update, and delete command handlers after the entity has been mapped and audit
 /// metadata applied, but before changes are saved. Any changes made by a modifier, including new related entities
 /// added to the <see cref="DbContext"/>, are saved in the same transaction as the entity.
 /// </para>

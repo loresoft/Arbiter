@@ -5,7 +5,7 @@ description: Use when wiring Arbiter.CommandQuery with Entity Framework Core —
 
 # Arbiter.CommandQuery.EntityFramework
 
-EF Core implementations of the generic `Arbiter.CommandQuery` handlers. Provides ready-made handlers for `EntityIdentifierQuery`, `EntityPagedQuery`, and the create/update/patch/delete commands against a `DbContext`.
+EF Core implementations of the generic `Arbiter.CommandQuery` handlers. Provides ready-made handlers for `EntityIdentifierQuery`, `EntityPagedQuery`, and the create/update/delete commands against a `DbContext`.
 
 ## Install
 
@@ -37,7 +37,7 @@ services.AddEntityCommands<TrackerContext, Product, int, ProductReadModel, Produ
 ```
 
 `AddEntityQueries` registers identifier, identifiers, and paged-query handlers.
-`AddEntityCommands` registers create, update, patch, and delete handlers.
+`AddEntityCommands` registers create, update, and delete handlers.
 
 ## Entity requirements
 
@@ -74,7 +74,6 @@ services.AddEntityPagedQuery      <ProductReadModel,      MyHandler>();
 // Commands (DbContext-backed)
 services.AddEntityCreateCommand<TrackerContext, Product, int, ProductReadModel, ProductCreateModel>();
 services.AddEntityUpdateCommand<TrackerContext, Product, int, ProductReadModel, ProductUpdateModel>();
-services.AddEntityPatchCommand <TrackerContext, Product, int, ProductReadModel>();
 services.AddEntityDeleteCommand<TrackerContext, Product, int, ProductReadModel>();
 
 // Commands (custom handler)

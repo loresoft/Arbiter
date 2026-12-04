@@ -9,9 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 using MongoDB.Bson;
 
-using SystemTextJsonPatch;
-using SystemTextJsonPatch.Operations;
-
 using Task = System.Threading.Tasks.Task;
 
 namespace Arbiter.CommandQuery.MongoDB.Tests.Acceptance;
@@ -59,22 +56,8 @@ public class TaskTests : DatabaseTestBase
         var listResult = await mediator.Send(listQuery);
         listResult.Should().NotBeNull();
 
-        // Patch Entity
-        var patchModel = new JsonPatchDocument();
-        patchModel.Operations.Add(new Operation
-        {
-            Op = "replace",
-            Path = "/Title",
-            Value = "Patch Update"
-        });
-
-        var patchCommand = new EntityPatchCommand<string, TaskReadModel>(MockPrincipal.Default, key, patchModel);
-        var patchResult = await mediator.Send(patchCommand);
-        patchResult.Should().NotBeNull();
-        patchResult.Title.Should().Be("Patch Update");
-
         // Update Entity
-        var updateModel = mapper.Map<TaskReadModel, TaskUpdateModel>(patchResult);
+        var updateModel = mapper.Map<TaskReadModel, TaskUpdateModel>(identifierResult);
         updateModel.Title = "Update Command";
 
         var updateCommand = new EntityUpdateCommand<string, TaskUpdateModel, TaskReadModel>(MockPrincipal.Default, key, updateModel);

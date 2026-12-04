@@ -10,18 +10,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 
-using SystemTextJsonPatch;
-
 namespace Arbiter.CommandQuery.Endpoints;
 
 /// <summary>
-/// Provides a base class for defining RESTful command endpoints for an entity, including create, update, upsert, patch, and delete operations.
+/// Provides a base class for defining RESTful command endpoints for an entity, including create, update, upsert, and delete operations.
 /// </summary>
 /// <typeparam name="TKey">The type of the entity key.</typeparam>
 /// <typeparam name="TListModel">The type of the list model returned by queries.</typeparam>
 /// <typeparam name="TReadModel">The type of the read model returned by single-entity queries and commands.</typeparam>
 /// <typeparam name="TCreateModel">The type of the model used to create a new entity.</typeparam>
-/// <typeparam name="TUpdateModel">The type of the model used to update or patch an entity.</typeparam>
+/// <typeparam name="TUpdateModel">The type of the model used to update an entity.</typeparam>
 /// <remarks>
 /// This class extends <see cref="EntityQueryEndpointBase{TKey, TListModel, TReadModel}"/> to provide endpoints for entity command operations.
 /// It is intended for use in applications to standardize CRUD API patterns.
@@ -41,7 +39,7 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
     }
 
     /// <summary>
-    /// Maps the command endpoints for the entity, including create, update, upsert, patch, and delete operations.
+    /// Maps the command endpoints for the entity, including create, update, upsert, and delete operations.
     /// </summary>
     /// <param name="group">The <see cref="RouteGroupBuilder"/> used to define the endpoint group.</param>
     /// <remarks>
@@ -51,7 +49,6 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
     /// <item><description>POST - Create a new entity</description></item>
     /// <item><description>POST {id} - Upsert (create or update) an entity</description></item>
     /// <item><description>PUT {id} - Update an entity</description></item>
-    /// <item><description>PATCH {id} - Patch an entity using a JSON patch document</description></item>
     /// <item><description>DELETE {id} - Delete an entity</description></item>
     /// </list>
     /// </remarks>
@@ -79,13 +76,6 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
             .WithName($"Update{EntityName}")
             .WithSummary("Update entity")
             .WithDescription("Update entity");
-
-        group
-            .MapPatch("{id}", PatchCommand)
-            .WithEntityMetadata(EntityName)
-            .WithName($"Patch{EntityName}")
-            .WithSummary("Patch entity")
-            .WithDescription("Patch entity");
 
         group
             .MapDelete("{id}", DeleteCommand)
@@ -199,44 +189,6 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
         catch (Exception ex)
         {
             LogError(Logger, ex, nameof(UpdateCommand), ex.Message);
-
-            var details = ex.ToProblemDetails(httpContext);
-            return TypedResults.Problem(details);
-        }
-    }
-
-    /// <summary>
-    /// Applies a JSON patch document to an existing entity using the mediator service.
-    /// </summary>
-    /// <param name="httpContext">The current <see cref="HttpContext"/> used to apply request context information.</param>
-    /// <param name="mediator">The <see cref="IMediator"/> to send the request to.</param>
-    /// <param name="id">The identifier of the entity to patch.</param>
-    /// <param name="jsonPatch">The JSON patch document describing the changes.</param>
-    /// <param name="user">The current security claims principal.</param>
-    /// <param name="cancellationToken">The request cancellation token.</param>
-    /// <returns>
-    /// An awaitable task returning either <see cref="Ok{TReadModel}"/> with the patched entity or <see cref="ProblemHttpResult"/> on error.
-    /// </returns>
-    protected virtual async Task<Results<Ok<TReadModel>, ProblemHttpResult>> PatchCommand(
-        HttpContext httpContext,
-        [FromServices] IMediator mediator,
-        [FromRoute] TKey id,
-        [FromBody] JsonPatchDocument jsonPatch,
-        ClaimsPrincipal? user = default,
-        CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var command = new EntityPatchCommand<TKey, TReadModel>(user, id, jsonPatch);
-            command.ApplyContext(httpContext);
-
-            var result = await mediator.Send(command, cancellationToken).ConfigureAwait(false);
-
-            return TypedResults.Ok(result);
-        }
-        catch (Exception ex)
-        {
-            LogError(Logger, ex, nameof(PatchCommand), ex.Message);
 
             var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
