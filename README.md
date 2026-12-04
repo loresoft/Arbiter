@@ -619,6 +619,7 @@ ASP.NET Core server infrastructure that depends only on the `Microsoft.AspNetCor
 - `UseRequestLogging` and `UseClaimLogging` middleware with logging scopes and activity tags for the user name, id, login provider and authentication method, plus any claims you include
 - `AddDiagnosticRoutes` for the `claims-check`, `config-debugger` and `cache-clear` routes, secured by the localhost authorization policy, with configurable redaction of header, cookie and claim values
 - `ProblemDetailsExtensions` for consistent problem details error responses, with the status code and errors read from `Exception.Data` and exception details included only in Development unless `ProblemDetailsExceptionOptions` says otherwise
+- `ForwardedHeadersOptionsSetup` to configure the forwarded headers middleware, such as the client address header and trusted proxy networks, from the `ForwardedHeaders` configuration section
 
 ```bash
 dotnet add package Arbiter.Server
@@ -660,6 +661,30 @@ throw new KeyNotFoundException("Item not found")
     Data = { [ProblemDetailsExtensions.StatusCodeDataKey] = StatusCodes.Status404NotFound },
 };
 ```
+
+#### Forwarded Headers
+
+Behind a proxy such as Cloudflare, `ForwardedHeadersOptionsSetup` configures `ForwardedHeadersOptions` from the `ForwardedHeaders` configuration section, whose keys are the option property names. Only configured keys are applied, a configured list (`KnownProxies`, `KnownIPNetworks`, `AllowedHosts`) replaces the default rather than adding to it, and unknown keys or values that can't be parsed stop the app from starting:
+
+```csharp
+builder.Services.ConfigureOptions<ForwardedHeadersOptionsSetup>();
+
+var app = builder.Build();
+
+app.UseForwardedHeaders(); // first, so logs and authorization see the client address
+```
+
+```json
+{
+  "ForwardedHeaders": {
+    "ForwardedHeaders": "XForwardedFor, XForwardedProto",
+    "ForwardedForHeaderName": "CF-Connecting-IP",
+    "KnownIPNetworks": [ "173.245.48.0/20", "2400:cb00::/32" ]
+  }
+}
+```
+
+Forwarded headers are trusted only from `KnownProxies` and `KnownIPNetworks`. Clearing both, or listing `0.0.0.0/0` and `::/0`, trusts them from any peer, so any caller could claim any client address unless the origin accepts traffic from the proxy alone.
 
 ### Arbiter.CommandQuery.Endpoints
 

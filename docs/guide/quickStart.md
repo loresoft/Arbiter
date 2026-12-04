@@ -415,7 +415,14 @@ builder.Services.AddDiagnosticRoutes(options =>
     options.Redaction.RedactHeader("X-Api-Key");
 });
 
+// behind a proxy, configure the forwarded headers middleware from the ForwardedHeaders section, whose keys
+// are the ForwardedHeadersOptions property names, such as ForwardedForHeaderName and KnownIPNetworks
+builder.Services.ConfigureOptions<ForwardedHeadersOptionsSetup>();
+
 var app = builder.Build();
+
+// first, so logs and authorization see the client address the proxy forwards
+app.UseForwardedHeaders();
 
 // request logs carry the user name, id, login provider and authentication method; register before
 // UseExceptionHandler so the logged status code is the response's, and add UseClaimLogging after
