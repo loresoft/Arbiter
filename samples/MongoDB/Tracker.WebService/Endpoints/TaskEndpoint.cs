@@ -1,6 +1,7 @@
 using System.Security.Claims;
 
 using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
 using Arbiter.CommandQuery.Models;
 using Arbiter.Mediation;
 
@@ -34,6 +35,7 @@ public class TaskEndpoint : EntityCommandEndpointBase<string, TaskReadModel, Tas
     }
 
     private async Task<Results<Ok<CompleteModel>, ProblemHttpResult>> GetProcessCommand(
+       HttpContext httpContext,
        [FromServices] IMediator mediator,
        [FromQuery] string? action = null,
        ClaimsPrincipal? user = default,
@@ -50,7 +52,7 @@ public class TaskEndpoint : EntityCommandEndpointBase<string, TaskReadModel, Tas
         {
             Logger.LogError(ex, "Error GetQuery: {ErrorMessage}", ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }

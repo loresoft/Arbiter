@@ -15,6 +15,7 @@ Arbiter (https://github.com/loresoft/Arbiter) is a family of small .NET librarie
 | CQRS commands/queries, filtering, paging, behaviors                   | `Arbiter.CommandQuery`                                    | `arbiter-commandquery`         |
 | EF Core handlers for the base commands/queries                        | `Arbiter.CommandQuery.EntityFramework`                    | `arbiter-commandquery-ef`      |
 | MongoDB handlers for the base commands/queries                        | `Arbiter.CommandQuery.MongoDB`                            | `arbiter-commandquery-mongo`   |
+| ASP.NET Core middleware, routing, diagnostics (no CommandQuery)       | `Arbiter.Server`                                          | `arbiter-endpoints`            |
 | Minimal API endpoints exposing commands/queries as REST               | `Arbiter.CommandQuery.Endpoints`                          | `arbiter-endpoints`            |
 | MVC controllers exposing commands/queries                             | `Arbiter.CommandQuery.Mvc`                                | `arbiter-mvc`                  |
 | Source-generated object mapping                                       | `Arbiter.Mapping` (+ `.Generators`)                       | `arbiter-mapping`              |

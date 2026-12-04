@@ -2,6 +2,7 @@ using System.Security.Claims;
 
 using Arbiter.CommandQuery.Commands;
 using Arbiter.CommandQuery.Queries;
+using Arbiter.Server;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -131,7 +132,7 @@ public abstract partial class EntityQueryEndpointBase<TKey, TListModel, TReadMod
         {
             LogError(Logger, ex, nameof(GetQuery), ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
@@ -176,7 +177,7 @@ public abstract partial class EntityQueryEndpointBase<TKey, TListModel, TReadMod
         {
             LogError(Logger, ex, nameof(GetPagedQuery), ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
@@ -212,7 +213,7 @@ public abstract partial class EntityQueryEndpointBase<TKey, TListModel, TReadMod
         {
             LogError(Logger, ex, nameof(PostPagedQuery), ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }

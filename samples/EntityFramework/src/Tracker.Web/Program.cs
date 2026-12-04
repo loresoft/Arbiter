@@ -1,5 +1,6 @@
 using Arbiter.CommandQuery;
 using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
 using Arbiter.Dispatcher.Server;
 using Arbiter.OpenTelemetry.Server;
 
@@ -111,7 +112,7 @@ public static class Program
 
         app.UseRequestLogging(config =>
         {
-            config.IncludeRequestBody = true;
+            config.IncludeRequestBody = RequestBodyLogging.Always;
             config.IgnorePath("/_framework/**");
             config.IgnorePath("/_content/**");
         });

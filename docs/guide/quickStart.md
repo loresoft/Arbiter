@@ -12,6 +12,7 @@ Mediator pattern and Command Query Responsibility Segregation (CQRS) implementat
 | [Arbiter.CommandQuery](#arbitercommandquery)                                | [![Arbiter.CommandQuery](https://img.shields.io/nuget/v/Arbiter.CommandQuery.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery/)                                                 | Base package for Commands, Queries and Behaviors                  |
 | [Arbiter.CommandQuery.EntityFramework](#arbitercommandqueryentityframework) | [![Arbiter.CommandQuery.EntityFramework](https://img.shields.io/nuget/v/Arbiter.CommandQuery.EntityFramework.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.EntityFramework/) | Entity Framework Core handlers for the base Commands and Queries  |
 | [Arbiter.CommandQuery.MongoDB](#arbitercommandquerymongodb)                 | [![Arbiter.CommandQuery.MongoDB](https://img.shields.io/nuget/v/Arbiter.CommandQuery.MongoDB.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.MongoDB/)                         | Mongo DB handlers for the base Commands and Queries               |
+| [Arbiter.Server](#arbiterserver)                                            | [![Arbiter.Server](https://img.shields.io/nuget/v/Arbiter.Server.svg)](https://www.nuget.org/packages/Arbiter.Server/)                                                                   | ASP.NET Core middleware, routing and diagnostics                  |
 | [Arbiter.CommandQuery.Endpoints](#arbitercommandqueryendpoints)             | [![Arbiter.CommandQuery.Endpoints](https://img.shields.io/nuget/v/Arbiter.CommandQuery.Endpoints.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.Endpoints/)                   | Minimal API endpoints for base Commands and Queries               |
 | [Arbiter.CommandQuery.Mvc](#arbitercommandquerymvc)                         | [![Arbiter.CommandQuery.Mvc](https://img.shields.io/nuget/v/Arbiter.CommandQuery.Mvc.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.Mvc/)                                     | MVC Controllers for base Commands and Queries                     |
 | [Arbiter.Mapping](#arbitermapping)                                          | [![Arbiter.Mapping](https://img.shields.io/nuget/v/Arbiter.Mapping.svg)](https://www.nuget.org/packages/Arbiter.Mapping/)                                                                | Source-generated, compile-time object mapping                     |
@@ -379,6 +380,55 @@ services.AddEntityQueries<IMongoEntityRepository<Product>, Product, string, Prod
 services.AddEntityCommands<IMongoEntityRepository<Product>, Product, string, ProductReadModel, ProductCreateModel, ProductUpdateModel>();
 ```
 
+## Arbiter.Server
+
+ASP.NET Core middleware, endpoint routing and diagnostics with no dependency beyond the `Microsoft.AspNetCore.App` shared framework. Arbiter.CommandQuery.Endpoints and Arbiter.CommandQuery.Mvc build on it.
+
+### Server Installation
+
+```powershell
+Install-Package Arbiter.Server
+```
+
+OR
+
+```shell
+dotnet add package Arbiter.Server
+```
+
+### Server Usage
+
+```csharp
+using Arbiter.Server;
+
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+
+// return exceptions as problem details; set an exception's status code and errors in its Exception.Data
+// with the ProblemDetailsExtensions.StatusCodeDataKey and ErrorsDataKey keys
+builder.Services.AddProblemDetails(ProblemDetailsExtensions.Configure);
+
+// diagnostics routes, restricted to localhost by default; claims-check redacts credential headers and
+// cookies, while the config-debugger and cache-clear routes must be enabled
+builder.Services.AddDiagnosticRoutes(options =>
+{
+    options.ConfigurationEnabled = true;
+    options.Redaction.RedactHeader("X-Api-Key");
+});
+
+var app = builder.Build();
+
+// request logs carry the user name, id, login provider and authentication method; register before
+// UseExceptionHandler so the logged status code is the response's, and add UseClaimLogging after
+// UseAuthorization to carry them on every log written during the request
+app.UseRequestLogging();
+
+// write problem details for unhandled exceptions
+app.UseExceptionHandler();
+
+// map all registered IEndpointRoute services under /api
+app.MapEndpointRoutes();
+```
+
 ## Arbiter.CommandQuery.Endpoints
 
 Minimal API endpoints for base Commands and Queries
@@ -400,6 +450,9 @@ dotnet add package Arbiter.CommandQuery.Endpoints
 Register via dependency injection
 
 ```csharp
+using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 // add endpoints services
@@ -440,6 +493,19 @@ OR
 
 ```shell
 dotnet add package Arbiter.CommandQuery.Mvc
+```
+
+### MVC Usage
+
+```csharp
+using Arbiter.Server;
+
+// return exceptions as problem details; DomainException status codes and errors are read from Exception.Data
+builder.Services.AddProblemDetails(ProblemDetailsExtensions.Configure);
+
+var app = builder.Build();
+
+app.UseExceptionHandler();
 ```
 
 ## Arbiter.Dispatcher.Server

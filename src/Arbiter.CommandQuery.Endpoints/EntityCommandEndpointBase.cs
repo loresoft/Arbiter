@@ -1,6 +1,7 @@
 using System.Security.Claims;
 
 using Arbiter.CommandQuery.Commands;
+using Arbiter.Server;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -125,7 +126,7 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
         {
             LogError(Logger, ex, nameof(GetUpdateQuery), ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
@@ -161,7 +162,7 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
         {
             LogError(Logger, ex, nameof(CreateCommand), ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
@@ -199,7 +200,7 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
         {
             LogError(Logger, ex, nameof(UpdateCommand), ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
@@ -237,7 +238,7 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
         {
             LogError(Logger, ex, nameof(PatchCommand), ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
@@ -273,7 +274,7 @@ public abstract partial class EntityCommandEndpointBase<TKey, TListModel, TReadM
         {
             LogError(Logger, ex, nameof(DeleteCommand), ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }

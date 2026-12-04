@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Routing;
 
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Defines an <see langword="interface"/> for adding routes to an ASP.NET Core application.

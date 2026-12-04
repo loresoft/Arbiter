@@ -7,6 +7,9 @@ description: Base endpoint classes for implementing CQRS patterns using ASP.NET 
 
 The **Arbiter.CommandQuery.Endpoints** package provides a set of base endpoint classes that simplify the implementation of CQRS (Command Query Responsibility Segregation) patterns using ASP.NET Core Minimal APIs. These endpoints leverage the mediator pattern to handle commands and queries for entity operations using a functional approach.
 
+> [!NOTE]
+> The ASP.NET Core infrastructure used by these endpoints, including `IEndpointRoute`, `MapEndpointRoutes`, `WithEntityMetadata`, `ProblemDetailsExtensions`, request logging and diagnostics, lives in the **Arbiter.Server** package and `Arbiter.Server` namespace. Arbiter.Server depends only on the `Microsoft.AspNetCore.App` shared framework and is referenced by this package, so add `using Arbiter.Server;` next to `using Arbiter.CommandQuery.Endpoints;`.
+
 ## Overview
 
 This package extends the core Arbiter.CommandQuery functionality by providing ready-to-use endpoint base classes that handle common CRUD operations, pagination, filtering, and routing functionality. The endpoints follow RESTful conventions and provide consistent API patterns while leveraging the performance benefits of Minimal APIs.
@@ -198,6 +201,7 @@ public class TaskEndpoint : EntityCommandEndpointBase<string, TaskReadModel, Tas
     }
 
     private async Task<Results<Ok<CompleteModel>, ProblemHttpResult>> GetProcessCommand(
+       HttpContext httpContext,
        [FromServices] IMediator mediator,
        [FromQuery] string? action = null,
        ClaimsPrincipal? user = default,
@@ -212,7 +216,7 @@ public class TaskEndpoint : EntityCommandEndpointBase<string, TaskReadModel, Tas
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error GetProcessCommand: {ErrorMessage}", ex.Message);
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
@@ -309,16 +313,16 @@ public void Configure(WebApplication app)
 
 ## Exception Handling
 
-### ProblemDetailsCustomizer
+### ProblemDetailsExtensions
 
-The package includes a customizer for converting exceptions to Problem Details format:
+Arbiter.Server includes `ProblemDetailsExtensions` for converting exceptions to Problem Details format:
 
 ```csharp
 public void ConfigureServices(IServiceCollection services)
 {
     services.AddProblemDetails(options =>
     {
-        ProblemDetailsCustomizer.Configure(options);
+        ProblemDetailsExtensions.Configure(options);
     });
 }
 ```
@@ -326,10 +330,26 @@ public void ConfigureServices(IServiceCollection services)
 Features:
 
 - Converts `ValidationException` to 400 Bad Request with validation errors
-- Handles `DomainException` with custom status codes and error details
+- Handles `DomainException` with custom status codes and error details, which it stores in `Exception.Data`
 - Includes trace IDs for debugging
-- Shows exception details in development environments
+- Shows exception details in the Development environment only, unless `ProblemDetailsExceptionOptions` says otherwise
 - Follows RFC 7807 Problem Details standard
+
+Exception details, such as the stack trace, are added in the `exception` extension. Change when they are included with `ProblemDetailsExceptionOptions`; `ToProblemDetails` reads it from the `HttpContext` you pass, and leaves the details out without one:
+
+```csharp
+services.Configure<ProblemDetailsExceptionOptions>(options =>
+    options.IncludeExceptionDetails = ExceptionDetailsMode.Never); // Development (default), Always or Never
+```
+
+Any other exception sets its status code and validation errors in `Exception.Data`, with the `ProblemDetailsExtensions.StatusCodeDataKey` and `ErrorsDataKey` keys. The status code is an `int` or `HttpStatusCode` in the 100-599 range, and the errors are an `IDictionary<string, string[]>`; an exception without a status code returns 500:
+
+```csharp
+throw new KeyNotFoundException("Item not found")
+{
+    Data = { [ProblemDetailsExtensions.StatusCodeDataKey] = StatusCodes.Status404NotFound },
+};
+```
 
 ### Automatic Error Handling
 
@@ -337,6 +357,7 @@ All endpoint methods automatically handle exceptions and return appropriate Prob
 
 ```csharp
 protected virtual async Task<Results<Ok<TReadModel>, ProblemHttpResult>> GetQuery(
+    HttpContext httpContext,
     [FromServices] IMediator mediator,
     [FromRoute] TKey id,
     ClaimsPrincipal? user = default,
@@ -351,7 +372,7 @@ protected virtual async Task<Results<Ok<TReadModel>, ProblemHttpResult>> GetQuer
     catch (Exception ex)
     {
         Logger.LogError(ex, "Error GetQuery: {ErrorMessage}", ex.Message);
-        var details = ex.ToProblemDetails();
+        var details = ex.ToProblemDetails(httpContext);
         return TypedResults.Problem(details);
     }
 }
@@ -466,6 +487,7 @@ services.AddEnvironmentOptions(options => options.BaseAddress = "https://tracker
 The package requires:
 
 - **Arbiter.CommandQuery** - Core CQRS functionality
+- **Arbiter.Server** - Endpoint routing, problem details, request logging and diagnostics
 - **Microsoft.AspNetCore.App** - ASP.NET Core framework
 - **SystemTextJsonPatch** - JSON Patch support (for PATCH operations)
 
@@ -485,6 +507,6 @@ Minimal APIs provide several performance advantages:
 3. **Logging**: Leverage the built-in `ILogger` for consistent logging across endpoints
 4. **Authorization**: Add authorization policies using standard ASP.NET Core mechanisms
 5. **Validation**: Implement validation in your command/query handlers
-6. **Error Handling**: Use the provided `ProblemDetailsCustomizer` for consistent error responses
+6. **Error Handling**: Use the provided `ProblemDetailsExtensions` for consistent error responses
 7. **Performance**: Leverage Minimal APIs for high-performance scenarios
 8. **Documentation**: Use OpenAPI attributes for enhanced API documentation

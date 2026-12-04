@@ -1,4 +1,5 @@
 using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
 
 using Tracker.Domain.Models;
 

@@ -1,11 +1,8 @@
-using MessagePack;
-
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Represents a claim type and value pair.
 /// </summary>
-[MessagePackObject(true)]
 public sealed class ClaimType
 {
     /// <summary>

@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Extensions for <see cref="RouteHandlerBuilder"/> to add common metadata.

@@ -1,4 +1,4 @@
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Defaults for the prebuilt localhost-only authorization policy used by <see cref="DiagnosticsEndpoint"/>.

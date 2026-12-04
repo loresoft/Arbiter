@@ -1,13 +1,15 @@
+using Arbiter.Server;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace Arbiter.CommandQuery.Endpoints.Tests;
 
-public class DiagnosticsEndpointTests
+public class HealthCheckEndpointTests
 {
     [Test]
     public void AddRoutesWithDefaultOptionsMapsOnlySafeRoutes()
@@ -20,13 +22,14 @@ public class DiagnosticsEndpointTests
         endpoint.AddRoutes(app);
 
         // Assert
-        RoutePatterns(app).Should().BeEquivalentTo("health-check", "claims-check");
+        RoutePatterns(app).Should().BeEquivalentTo("health-check");
     }
 
     [Test]
-    public void AddRoutesWithConfigurationEnabledMapsConfigurationRoute()
+    public void AddRoutesWithConfigurationEnabledDoesNotMapConfigurationRoute()
     {
         // Arrange
+        // the config-debugger route is mapped by DiagnosticsEndpoint in Arbiter.Server
         var endpoint = CreateEndpoint(new DiagnosticsEndpointOptions { ConfigurationEnabled = true });
         var app = CreateApplication();
 
@@ -34,41 +37,22 @@ public class DiagnosticsEndpointTests
         endpoint.AddRoutes(app);
 
         // Assert
-        RoutePatterns(app).Should().Contain("config-debugger");
+        RoutePatterns(app).Should().BeEquivalentTo("health-check");
     }
 
     [Test]
-    public void AddRoutesWithCacheClearEnabledMapsCacheClearRoute()
+    public void AddRoutesWithServerRoutesDisabledStillMapsHealthCheckRoute()
     {
         // Arrange
-        var endpoint = CreateEndpoint(new DiagnosticsEndpointOptions { CacheClearEnabled = true });
+        // the health-check route has no option of its own; the Arbiter.Server route options do not apply to it
+        var endpoint = CreateEndpoint(new DiagnosticsEndpointOptions { ClaimsCheckEnabled = false });
         var app = CreateApplication();
 
         // Act
         endpoint.AddRoutes(app);
 
         // Assert
-        RoutePatterns(app).Should().Contain("cache-clear");
-    }
-
-    [Test]
-    public void AddRoutesWithAllRoutesDisabledMapsNoRoutes()
-    {
-        // Arrange
-        var options = new DiagnosticsEndpointOptions
-        {
-            HealthCheckEnabled = false,
-            ClaimsCheckEnabled = false,
-        };
-
-        var endpoint = CreateEndpoint(options);
-        var app = CreateApplication();
-
-        // Act
-        endpoint.AddRoutes(app);
-
-        // Assert
-        RoutePatterns(app).Should().BeEmpty();
+        RoutePatterns(app).Should().BeEquivalentTo("health-check");
     }
 
     [Test]
@@ -88,13 +72,13 @@ public class DiagnosticsEndpointTests
     }
 
     [Test]
-    public void AddRoutesWithEndpointPolicyOverridesAuthorizationPolicy()
+    public void AddRoutesWithOtherRoutePolicyAppliesAuthorizationPolicy()
     {
         // Arrange
         var options = new DiagnosticsEndpointOptions
         {
             AuthorizationPolicy = "Diagnostics",
-            HealthCheckPolicy = "Administrator",
+            ClaimsCheckPolicy = "Administrator",
         };
 
         var endpoint = CreateEndpoint(options);
@@ -104,7 +88,7 @@ public class DiagnosticsEndpointTests
         endpoint.AddRoutes(app);
 
         // Assert
-        AuthorizationPolicies(app, "health-check").Should().ContainSingle("Administrator");
+        AuthorizationPolicies(app, "health-check").Should().ContainSingle("Diagnostics");
     }
 
     [Test]
@@ -140,7 +124,7 @@ public class DiagnosticsEndpointTests
     }
 
     [Test]
-    public void AddRoutesInvokesConfigureEndpointForEachMappedRoute()
+    public void AddRoutesInvokesConfigureEndpointAction()
     {
         // Arrange
         var invocations = 0;
@@ -156,57 +140,57 @@ public class DiagnosticsEndpointTests
         endpoint.AddRoutes(app);
 
         // Assert
-        invocations.Should().Be(2);
-    }
-
-    [Test]
-    public void AddRoutesInvokesEndpointSpecificConfigureAction()
-    {
-        // Arrange
-        var invocations = 0;
-        var options = new DiagnosticsEndpointOptions
-        {
-            ConfigureHealthCheckEndpoint = _ => invocations++,
-        };
-
-        var endpoint = CreateEndpoint(options);
-        var app = CreateApplication();
-
-        // Act
-        endpoint.AddRoutes(app);
-
-        // Assert
         invocations.Should().Be(1);
     }
 
     [Test]
-    public void AddRoutesDoesNotInvokeConfigureActionForDisabledRoute()
+    public void MapEndpointRoutesWithDiagnosticRoutesMapsAllDiagnosticsRoutes()
     {
         // Arrange
-        var invocations = 0;
-        var options = new DiagnosticsEndpointOptions
-        {
-            ConfigureCacheClearEndpoint = _ => invocations++,
-        };
-
-        var endpoint = CreateEndpoint(options);
-        var app = CreateApplication();
+        var app = CreateApplication(services => services
+            .AddEndpointRoutes()
+            .AddDiagnosticRoutes(options =>
+            {
+                options.ConfigurationEnabled = true;
+                options.CacheClearEnabled = true;
+            }));
 
         // Act
-        endpoint.AddRoutes(app);
+        app.MapEndpointRoutes();
 
         // Assert
-        invocations.Should().Be(0);
+        RoutePatterns(app).Should().BeEquivalentTo(
+            "/api/config-debugger",
+            "/api/health-check",
+            "/api/claims-check",
+            "/api/cache-clear");
     }
 
-    private static DiagnosticsEndpoint CreateEndpoint(DiagnosticsEndpointOptions options)
+    [Test]
+    public void MapEndpointRoutesWithoutDiagnosticRoutesMapsNoDiagnosticsRoutes()
+    {
+        // Arrange
+        var app = CreateApplication(services => services.AddEndpointRoutes());
+
+        // Act
+        app.MapEndpointRoutes();
+
+        // Assert
+        RoutePatterns(app).Should().BeEmpty();
+    }
+
+    private static HealthCheckEndpoint CreateEndpoint(DiagnosticsEndpointOptions options)
     {
         var optionsWrapper = global::Microsoft.Extensions.Options.Options.Create(options);
-        return new(NullLogger<DiagnosticsEndpoint>.Instance, optionsWrapper);
+        return new(NullLogger<HealthCheckEndpoint>.Instance, optionsWrapper);
     }
 
-    private static WebApplication CreateApplication()
-        => WebApplication.CreateSlimBuilder().Build();
+    private static WebApplication CreateApplication(Action<IServiceCollection>? configureServices = null)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        configureServices?.Invoke(builder.Services);
+        return builder.Build();
+    }
 
     private static IEnumerable<Endpoint> Endpoints(IEndpointRouteBuilder builder)
         => builder.DataSources.SelectMany(dataSource => dataSource.Endpoints);

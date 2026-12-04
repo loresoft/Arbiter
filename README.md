@@ -114,6 +114,7 @@ public class UserController : ControllerBase
 
 | Library                                                         | Package                                                                                                                                                                | Description                                         |
 | :-------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------- |
+| [Arbiter.Server](#arbiterserver)                                | [![Arbiter.Server](https://img.shields.io/nuget/v/Arbiter.Server.svg)](https://www.nuget.org/packages/Arbiter.Server/)                                                 | ASP.NET Core middleware, routing and diagnostics   |
 | [Arbiter.CommandQuery.Endpoints](#arbitercommandqueryendpoints) | [![Arbiter.CommandQuery.Endpoints](https://img.shields.io/nuget/v/Arbiter.CommandQuery.Endpoints.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.Endpoints/) | Minimal API endpoints for base Commands and Queries |
 | [Arbiter.CommandQuery.Mvc](#arbitercommandquerymvc)             | [![Arbiter.CommandQuery.Mvc](https://img.shields.io/nuget/v/Arbiter.CommandQuery.Mvc.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.Mvc/)                   | MVC Controllers for base Commands and Queries       |
 
@@ -610,9 +611,59 @@ services.AddEntityCommands<IMongoEntityRepository<Product>, Product, string, Pro
 
 ## Web Integration
 
+### Arbiter.Server
+
+ASP.NET Core server infrastructure that depends only on the `Microsoft.AspNetCore.App` shared framework, so it can be used without Arbiter.CommandQuery:
+
+- `IEndpointRoute` and `MapEndpointRoutes` for modular Minimal API route registration
+- `UseRequestLogging` and `UseClaimLogging` middleware with logging scopes and activity tags for the user name, id, login provider and authentication method, plus any claims you include
+- `AddDiagnosticRoutes` for the `claims-check`, `config-debugger` and `cache-clear` routes, secured by the localhost authorization policy, with configurable redaction of header, cookie and claim values
+- `ProblemDetailsExtensions` for consistent problem details error responses, with the status code and errors read from `Exception.Data` and exception details included only in Development unless `ProblemDetailsExceptionOptions` says otherwise
+
+```bash
+dotnet add package Arbiter.Server
+```
+
+#### Server Setup
+
+```csharp
+using Arbiter.Server;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// return exceptions as problem details, with the status code and errors read from Exception.Data
+builder.Services.AddProblemDetails(ProblemDetailsExtensions.Configure);
+
+builder.Services.AddDiagnosticRoutes();
+builder.Services.AddSingleton<IEndpointRoute, StatusEndpoint>();
+
+var app = builder.Build();
+
+app.UseRequestLogging();
+app.UseExceptionHandler(); // writes problem details for unhandled exceptions
+app.MapEndpointRoutes(); // maps every registered IEndpointRoute under /api
+
+app.Run();
+
+public class StatusEndpoint : IEndpointRoute
+{
+    public void AddRoutes(IEndpointRouteBuilder endpoints)
+        => endpoints.MapGet("status", () => TypedResults.Ok("ready"));
+}
+```
+
+Any exception sets its problem details status code and validation errors through `Exception.Data`, with the `ProblemDetailsExtensions.StatusCodeDataKey` and `ErrorsDataKey` keys. `DomainException` from Arbiter.CommandQuery stores both, so it needs no registration:
+
+```csharp
+throw new KeyNotFoundException("Item not found")
+{
+    Data = { [ProblemDetailsExtensions.StatusCodeDataKey] = StatusCodes.Status404NotFound },
+};
+```
+
 ### Arbiter.CommandQuery.Endpoints
 
-Minimal API endpoints that automatically expose your commands and queries as REST APIs.
+Minimal API endpoints that automatically expose your commands and queries as REST APIs. Builds on [Arbiter.Server](#arbiterserver), which it references.
 
 ```bash
 dotnet add package Arbiter.CommandQuery.Endpoints
@@ -621,14 +672,20 @@ dotnet add package Arbiter.CommandQuery.Endpoints
 #### Endpoints Setup
 
 ```csharp
+using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add endpoint services
 builder.Services.AddEndpointRoutes();
 
+// Optional: config-debugger, health-check, claims-check and cache-clear routes
+builder.Services.AddDiagnosticRoutes();
+
 var app = builder.Build();
 
-// Map endpoint routes
+// Map endpoint routes (Arbiter.Server)
 app.MapEndpointRoutes();
 
 app.Run();
@@ -651,10 +708,21 @@ builder.Services.AddSingleton<IEndpointRoute, ProductEndpoint>();
 
 ### Arbiter.CommandQuery.Mvc
 
-MVC Controllers for base Commands and Queries with full ASP.NET Core integration.
+MVC Controllers for base Commands and Queries with full ASP.NET Core integration. Builds on [Arbiter.Server](#arbiterserver), which it references.
 
 ```bash
 dotnet add package Arbiter.CommandQuery.Mvc
+```
+
+```csharp
+using Arbiter.Server;
+
+// return exceptions as problem details; DomainException status codes and errors are read from Exception.Data
+builder.Services.AddProblemDetails(ProblemDetailsExtensions.Configure);
+
+var app = builder.Build();
+
+app.UseExceptionHandler();
 ```
 
 ## Blazor Dispatcher

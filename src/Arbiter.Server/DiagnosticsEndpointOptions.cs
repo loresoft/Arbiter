@@ -1,13 +1,20 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Options used to control which <see cref="DiagnosticsEndpoint"/> routes are exposed and how they are authorized.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Diagnostics routes expose sensitive operational information. The configuration and cache clear routes are
 /// disabled by default and must be explicitly enabled.
+/// </para>
+/// <para>
+/// Routes added by other packages, such as the <c>health-check</c> route of Arbiter.CommandQuery.Endpoints, require
+/// <see cref="AuthorizationPolicy"/> and are customized by <see cref="ConfigureEndpoint"/>.
+/// </para>
 /// </remarks>
 public class DiagnosticsEndpointOptions
 {
@@ -22,16 +29,13 @@ public class DiagnosticsEndpointOptions
     public bool ConfigurationEnabled { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the <c>health-check</c> route is exposed.
-    /// </summary>
-    /// <value><see langword="true"/> to expose the route; otherwise <see langword="false"/>. The default is <see langword="true"/>.</value>
-    public bool HealthCheckEnabled { get; set; } = true;
-
-    /// <summary>
     /// Gets or sets a value indicating whether the <c>claims-check</c> route is exposed.
     /// </summary>
     /// <value><see langword="true"/> to expose the route; otherwise <see langword="false"/>. The default is <see langword="true"/>.</value>
-    /// <remarks>This route only returns the claims of the calling user.</remarks>
+    /// <remarks>
+    /// This route only returns the headers, cookies and claims of the calling request, with the values configured
+    /// by <see cref="Redaction"/> redacted.
+    /// </remarks>
     public bool ClaimsCheckEnabled { get; set; } = true;
 
     /// <summary>
@@ -44,6 +48,15 @@ public class DiagnosticsEndpointOptions
     /// </remarks>
     public bool CacheClearEnabled { get; set; }
 
+
+    /// <summary>
+    /// Gets the options used to redact header, cookie and claim values returned by the <c>claims-check</c> route.
+    /// </summary>
+    /// <remarks>
+    /// By default the <c>Authorization</c>, <c>Proxy-Authorization</c> and <c>Cookie</c> headers and the
+    /// <c>.AspNetCore.*</c> cookies are redacted.
+    /// </remarks>
+    public RedactionOptions Redaction { get; } = new();
 
     /// <summary>
     /// Gets or sets the default authorization policy name applied to all exposed diagnostics routes.
@@ -59,12 +72,6 @@ public class DiagnosticsEndpointOptions
     /// </summary>
     /// <value>The authorization policy name, or <see langword="null"/> to use <see cref="AuthorizationPolicy"/>.</value>
     public string? ConfigurationPolicy { get; set; }
-
-    /// <summary>
-    /// Gets or sets the authorization policy name for the <c>health-check</c> route.
-    /// </summary>
-    /// <value>The authorization policy name, or <see langword="null"/> to use <see cref="AuthorizationPolicy"/>.</value>
-    public string? HealthCheckPolicy { get; set; }
 
     /// <summary>
     /// Gets or sets the authorization policy name for the <c>claims-check</c> route.
@@ -95,12 +102,6 @@ public class DiagnosticsEndpointOptions
     public Action<RouteHandlerBuilder>? ConfigureConfigurationEndpoint { get; set; }
 
     /// <summary>
-    /// Gets or sets an action used to further customize the <c>health-check</c> route.
-    /// </summary>
-    /// <remarks>The action is invoked after <see cref="ConfigureEndpoint"/>.</remarks>
-    public Action<RouteHandlerBuilder>? ConfigureHealthCheckEndpoint { get; set; }
-
-    /// <summary>
     /// Gets or sets an action used to further customize the <c>claims-check</c> route.
     /// </summary>
     /// <remarks>The action is invoked after <see cref="ConfigureEndpoint"/>.</remarks>
@@ -111,4 +112,38 @@ public class DiagnosticsEndpointOptions
     /// </summary>
     /// <remarks>The action is invoked after <see cref="ConfigureEndpoint"/>.</remarks>
     public Action<RouteHandlerBuilder>? ConfigureCacheClearEndpoint { get; set; }
+
+
+    /// <summary>
+    /// Applies the diagnostics conventions to a mapped diagnostics <paramref name="route"/>.
+    /// </summary>
+    /// <param name="route">The mapped diagnostics route.</param>
+    /// <param name="policy">The route specific authorization policy, or <see langword="null"/> to use <see cref="AuthorizationPolicy"/>.</param>
+    /// <param name="configure">The route specific customization action, invoked after <see cref="ConfigureEndpoint"/>.</param>
+    /// <remarks>
+    /// The route is excluded from OpenAPI descriptions and always requires authorization: the route specific
+    /// <paramref name="policy"/>, else <see cref="AuthorizationPolicy"/>, else any authenticated user.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="route"/> is <see langword="null"/>.</exception>
+    public void ApplyConventions(
+        RouteHandlerBuilder route,
+        string? policy = null,
+        Action<RouteHandlerBuilder>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+
+        // Exclude diagnostics endpoints from OpenAPI/Swagger documentation by default
+        route.ExcludeFromDescription();
+
+        // Apply the endpoint policy if specified, otherwise use the default policy from options
+        var authorizationPolicy = policy ?? AuthorizationPolicy;
+        if (!string.IsNullOrEmpty(authorizationPolicy))
+            route.RequireAuthorization(authorizationPolicy);
+        else
+            route.RequireAuthorization();
+
+        // Apply any additional endpoint configuration provided in the options or by the caller
+        ConfigureEndpoint?.Invoke(route);
+        configure?.Invoke(route);
+    }
 }

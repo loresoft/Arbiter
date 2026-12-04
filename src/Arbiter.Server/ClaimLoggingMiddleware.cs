@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Middleware that resolves user identity claims from <see cref="HttpContext.User"/> and adds them to
@@ -37,6 +37,7 @@ public class ClaimLoggingMiddleware
     /// <returns>A task that represents the asynchronous operation.</returns>
     public async Task InvokeAsync(HttpContext context)
     {
+        // Create a logging scope enriched with user identity claims and distributed tracing tags.
         using var scope = ClaimLoggingContext.BeginScope(_logger, context.User, _options);
 
         await _next(context).ConfigureAwait(false);

@@ -1,34 +1,16 @@
-using Arbiter.CommandQuery;
-using Arbiter.CommandQuery.Definitions;
-
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Extensions for adding Arbiter endpoints to an ASP.NET Core application.
 /// </summary>
 public static class EndpointRouteExtensions
 {
-    /// <summary>
-    /// Adds route endpoints to the specified service collection.
-    /// </summary>
-    /// <param name="services">The <see cref="IServiceCollection" /> to add services to.</param>
-    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
-    public static IServiceCollection AddEndpointRoutes(this IServiceCollection services)
-    {
-        services.AddHttpContextAccessor();
-        services.AddEnvironmentOptions();
-        services.TryAddScoped<IBaseAddressResolver, BaseAddressResolver>();
-        services.TryAddSingleton<IPrincipalResolver, PrincipalResolver>();
-
-        return services;
-    }
-
     /// <summary>
     /// Adds diagnostics endpoint routes to the specified service collection.
     /// </summary>
@@ -42,14 +24,25 @@ public static class EndpointRouteExtensions
     /// <c>cache-clear</c> routes are disabled until explicitly enabled because they expose configuration secrets
     /// and allow invalidating the entire cache.
     /// </para>
+    /// <para>
+    /// The <c>claims-check</c> route redacts the values configured by <see cref="DiagnosticsEndpointOptions.Redaction"/>,
+    /// which by default covers the <c>Authorization</c>, <c>Proxy-Authorization</c> and <c>Cookie</c> headers and the
+    /// <c>.AspNetCore.*</c> cookies.
+    /// </para>
+    /// <para>
+    /// The <c>health-check</c> route is added by Arbiter.CommandQuery.Endpoints when its <c>AddEndpointRoutes</c>
+    /// registration is also used.
+    /// </para>
     /// <example>
-    /// The following example enables the configuration route and restricts it to an administrator policy:
+    /// The following example enables the configuration route, restricts it to an administrator policy and redacts an
+    /// API key header from the <c>claims-check</c> route:
     /// <code>
     /// services.AddDiagnosticRoutes(options =>
     /// {
     ///     options.AuthorizationPolicy = "Diagnostics";
     ///     options.ConfigurationEnabled = true;
     ///     options.ConfigurationPolicy = "Administrator";
+    ///     options.Redaction.RedactHeader("X-Api-Key");
     /// });
     /// </code>
     /// </example>
@@ -67,9 +60,12 @@ public static class EndpointRouteExtensions
 
         services
             .AddAuthorizationBuilder()
-            .AddPolicy(LocalhostAuthorizationDefaults.PolicyName, policy => policy.Requirements.Add(new LocalhostAuthorizationRequirement()));
+            .AddPolicy(
+                name: LocalhostAuthorizationDefaults.PolicyName,
+                configurePolicy: policy => policy.Requirements.Add(new LocalhostAuthorizationRequirement())
+            );
 
-        services.AddSingleton<IEndpointRoute, DiagnosticsEndpoint>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEndpointRoute, DiagnosticsEndpoint>());
 
         return services;
     }

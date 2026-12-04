@@ -1,18 +1,17 @@
 using System.Security.Claims;
 
-using Arbiter.CommandQuery.Commands;
-using Arbiter.CommandQuery.Models;
-
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Defines diagnostics and operational API endpoints.
@@ -20,13 +19,30 @@ namespace Arbiter.CommandQuery.Endpoints;
 /// <param name="logger">The logger used for diagnostics endpoint operations.</param>
 /// <param name="options">The options used to control which routes are exposed and how they are authorized.</param>
 /// <remarks>
+/// <para>
 /// Routes are exposed based on <see cref="DiagnosticsEndpointOptions"/>. The <c>config-debugger</c> and
 /// <c>cache-clear</c> routes are disabled unless explicitly enabled. By default, all exposed routes require the
-/// prebuilt <see cref="LocalhostAuthorizationDefaults.PolicyName"/> authorization policy, which restricts access
-/// to requests originating from a loopback address.
+/// prebuilt <see cref="LocalhostAuthorizationDefaults.PolicyName"/> authorization policy, which restricts access to
+/// requests originating from a loopback address.
+/// </para>
+/// <para>
+/// The <c>claims-check</c> route redacts the header, cookie and claim values configured by
+/// <see cref="DiagnosticsEndpointOptions.Redaction"/>.
+/// </para>
+/// <para>
+/// Other packages add diagnostics routes by registering a keyed <see cref="IEndpointRoute"/> with
+/// <see cref="ServiceKey"/>. Those routes are mapped into the same route group, and only when this endpoint is mapped.
+/// </para>
 /// </remarks>
-public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IOptions<DiagnosticsEndpointOptions>? options = null) : IEndpointRoute
+public partial class DiagnosticsEndpoint(
+    ILogger<DiagnosticsEndpoint> logger,
+    IOptions<DiagnosticsEndpointOptions>? options = null) : IEndpointRoute
 {
+    /// <summary>
+    /// The service key of the keyed <see cref="IEndpointRoute"/> registrations that add routes to the diagnostics endpoint.
+    /// </summary>
+    public const string ServiceKey = "Arbiter.Server.Diagnostics";
+
     private readonly ILogger<DiagnosticsEndpoint> _logger = logger;
     private readonly DiagnosticsEndpointOptions _options = options?.Value ?? new DiagnosticsEndpointOptions();
 
@@ -36,6 +52,10 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
     /// <param name="builder">The endpoint route builder.</param>
     public void AddRoutes(IEndpointRouteBuilder builder)
     {
+        // map diagnostics routes added by other packages, such as Arbiter.CommandQuery.Endpoints
+        foreach (var route in builder.ServiceProvider.GetKeyedServices<IEndpointRoute>(ServiceKey))
+            route.AddRoutes(builder);
+
         if (_options.ConfigurationEnabled)
         {
             var route = builder
@@ -44,18 +64,7 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
                 .WithSummary("Show configuration")
                 .WithDescription("Show configuration");
 
-            ApplyConventions(route, _options.ConfigurationPolicy, _options.ConfigureConfigurationEndpoint);
-        }
-
-        if (_options.HealthCheckEnabled)
-        {
-            var route = builder
-                .MapGet("health-check", HealthCheck)
-                .WithTags("Diagnostics")
-                .WithSummary("Health Check")
-                .WithDescription("Health Check");
-
-            ApplyConventions(route, _options.HealthCheckPolicy, _options.ConfigureHealthCheckEndpoint);
+            _options.ApplyConventions(route, _options.ConfigurationPolicy, _options.ConfigureConfigurationEndpoint);
         }
 
         if (_options.ClaimsCheckEnabled)
@@ -66,7 +75,7 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
                 .WithSummary("Claims Check")
                 .WithDescription("Claims Check");
 
-            ApplyConventions(route, _options.ClaimsCheckPolicy, _options.ConfigureClaimsCheckEndpoint);
+            _options.ApplyConventions(route, _options.ClaimsCheckPolicy, _options.ConfigureClaimsCheckEndpoint);
         }
 
         if (_options.CacheClearEnabled)
@@ -77,114 +86,47 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
                 .WithSummary("Clear Cache")
                 .WithDescription("Clear Cache");
 
-            ApplyConventions(route, _options.CacheClearPolicy, _options.ConfigureCacheClearEndpoint);
+            _options.ApplyConventions(route, _options.CacheClearPolicy, _options.ConfigureCacheClearEndpoint);
         }
 
         LogDiagnosticsRoutesMapped(
             _logger,
             _options.ConfigurationEnabled,
-            _options.HealthCheckEnabled,
             _options.ClaimsCheckEnabled,
             _options.CacheClearEnabled);
-    }
-
-    /// <summary>
-    /// Applies the shared diagnostics conventions, authorization, and customization actions to a route.
-    /// </summary>
-    /// <param name="route">The route to apply the conventions to.</param>
-    /// <param name="policy">The endpoint specific authorization policy name, if any.</param>
-    /// <param name="configure">The endpoint specific customization action, if any.</param>
-    private void ApplyConventions(
-        RouteHandlerBuilder route,
-        string? policy,
-        Action<RouteHandlerBuilder>? configure)
-    {
-        // Exclude diagnostics endpoints from OpenAPI/Swagger documentation by default
-        route.ExcludeFromDescription();
-
-        // Apply the endpoint policy if specified, otherwise use the default policy from options
-        var authorizationPolicy = policy ?? _options.AuthorizationPolicy;
-        if (!string.IsNullOrEmpty(authorizationPolicy))
-            route.RequireAuthorization(authorizationPolicy);
-        else
-            route.RequireAuthorization();
-
-        // Apply any additional endpoint configuration provided in the options or by the caller
-        _options.ConfigureEndpoint?.Invoke(route);
-        configure?.Invoke(route);
     }
 
 
     /// <summary>
     /// Returns configuration entries as key, value, and provider records.
     /// </summary>
-    /// <param name="httpContext">The HTTP context containing the request metadata.</param>
-    /// <param name="mediator">The mediator used to dispatch the configuration query.</param>
+    /// <param name="httpContext">The HTTP context for the current request.</param>
+    /// <param name="configuration">The application configuration.</param>
     /// <param name="user">The current user principal.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A configuration result or problem details when an error occurs.</returns>
-    private async Task<Results<Ok<IReadOnlyList<ConfigurationValue>>, ProblemHttpResult>> ConfigurationDebugger(
+    /// <returns>The configuration entries ordered by key, or problem details when an error occurs.</returns>
+    private Results<Ok<IReadOnlyList<ConfigurationEntry>>, ProblemHttpResult> ConfigurationDebugger(
         HttpContext httpContext,
-        [FromServices] IMediator mediator,
-        ClaimsPrincipal? user = default,
-        CancellationToken cancellationToken = default)
+        [FromServices] IConfiguration configuration,
+        ClaimsPrincipal? user = default)
     {
         LogConfigurationDebugRequested(_logger, user?.Identity?.Name ?? "anonymous");
 
         try
         {
-            var command = new ConfigurationQuery(user);
-            command.ApplyContext(httpContext);
-
-            var result = await mediator.Send(command, cancellationToken).ConfigureAwait(false);
-
-            return TypedResults.Ok(result);
+            IReadOnlyList<ConfigurationEntry> entries = ReadConfiguration(configuration);
+            return TypedResults.Ok(entries);
         }
         catch (Exception ex)
         {
             LogEndPointException(_logger, ex, ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
 
     /// <summary>
-    /// Executes the health check command and returns the current health report.
-    /// </summary>
-    /// <param name="httpContext">The HTTP context containing the connection and header information.</param>
-    /// <param name="mediator">The mediator used to dispatch the health check command.</param>
-    /// <param name="user">The current user principal.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A health report result or problem details when an error occurs.</returns>
-    private async Task<Results<Ok<HealthReportModel>, ProblemHttpResult>> HealthCheck(
-        HttpContext httpContext,
-        [FromServices] IMediator mediator,
-        ClaimsPrincipal? user = default,
-        CancellationToken cancellationToken = default)
-    {
-        LogHealthCheckRequested(_logger, user?.Identity?.Name ?? "anonymous");
-
-        try
-        {
-            var command = new HealthCheckCommand(user);
-            command.ApplyContext(httpContext);
-
-            var result = await mediator.Send(command, cancellationToken).ConfigureAwait(false);
-
-            return TypedResults.Ok(result);
-        }
-        catch (Exception ex)
-        {
-            LogEndPointException(_logger, ex, ex.Message);
-
-            var details = ex.ToProblemDetails();
-            return TypedResults.Problem(details);
-        }
-    }
-
-    /// <summary>
-    /// Returns request headers and the current user's claims.
+    /// Returns request headers, cookies and the current user's claims, with configured values redacted.
     /// </summary>
     /// <param name="httpContext">The HTTP context containing the incoming request headers.</param>
     /// <param name="user">The current user principal.</param>
@@ -199,19 +141,21 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
 
         try
         {
+            var redaction = _options.Redaction;
+
             var headers = httpContext.Request.Headers
-                .SelectMany(h => h.Value, (h, v) => new KeyValue<string, string> { Key = h.Key, Value = v })
+                .SelectMany(h => h.Value, (h, v) => new RequestValue { Key = h.Key, Value = redaction.Redact(RedactionTarget.Header, h.Key, v) })
                 .OrderBy(c => c.Key, StringComparer.Ordinal)
                 .ThenBy(c => c.Value, StringComparer.Ordinal)
                 .ToList();
 
             var cookies = httpContext.Request.Cookies
-                .Select(c => new KeyValue<string, string> { Key = c.Key, Value = c.Value })
+                .Select(c => new RequestValue { Key = c.Key, Value = redaction.Redact(RedactionTarget.Cookie, c.Key, c.Value) })
                 .OrderBy(c => c.Key, StringComparer.Ordinal)
                 .ToList();
 
             var claims = user?.Claims
-                .Select(c => new ClaimType { Type = c.Type, Value = c.Value })
+                .Select(c => new ClaimType { Type = c.Type, Value = redaction.Redact(RedactionTarget.Claim, c.Type, c.Value) })
                 .OrderBy(c => c.Type, StringComparer.Ordinal)
                 .ToList();
 
@@ -228,7 +172,7 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
         {
             LogEndPointException(_logger, ex, ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
@@ -236,12 +180,14 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
     /// <summary>
     /// Clears cached entries by invalidating the specified cache tags, or all tags when none are specified.
     /// </summary>
+    /// <param name="httpContext">The HTTP context for the current request.</param>
     /// <param name="hybridCache">The configured hybrid cache instance.</param>
     /// <param name="tags">The cache tags to invalidate. When empty, all cache entries are invalidated.</param>
     /// <param name="user">The current user principal.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result indicating whether the cache was cleared.</returns>
     private async Task<IResult> CacheClear(
+        HttpContext httpContext,
         [FromServices] HybridCache? hybridCache = null,
         [FromQuery(Name = "tag")] string[]? tags = null,
         ClaimsPrincipal? user = default,
@@ -273,25 +219,76 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
         {
             LogEndPointException(_logger, ex, ex.Message);
 
-            var details = ex.ToProblemDetails();
+            var details = ex.ToProblemDetails(httpContext);
             return TypedResults.Problem(details);
         }
     }
 
 
-    [LoggerMessage(1, LogLevel.Information, "Diagnostics routes mapped; config-debugger: {ConfigurationEnabled}, health-check: {HealthCheckEnabled}, claims-check: {ClaimsCheckEnabled}, cache-clear: {CacheClearEnabled}")]
+    /// <summary>
+    /// Flattens the configuration into entries, each resolved from the last provider that supplies its key.
+    /// </summary>
+    /// <param name="configuration">The application configuration.</param>
+    /// <returns>The configuration entries ordered by key; empty when the providers cannot be resolved.</returns>
+    private List<ConfigurationEntry> ReadConfiguration(IConfiguration configuration)
+    {
+        var entries = new List<ConfigurationEntry>();
+
+        if (configuration is not IConfigurationRoot root)
+        {
+            LogConfigurationRootUnavailable(_logger);
+            return entries;
+        }
+
+        IConfigurationProvider[] providers = [.. root.Providers];
+
+        AddEntries(root.GetChildren(), providers, entries);
+
+        // every key path is visited once, so the unstable sort cannot reorder equal keys
+        entries.Sort(static (x, y) => string.CompareOrdinal(x.Key, y.Key));
+
+        return entries;
+    }
+
+    private static void AddEntries(
+        IEnumerable<IConfigurationSection> sections,
+        IConfigurationProvider[] providers,
+        List<ConfigurationEntry> entries)
+    {
+        foreach (var section in sections)
+        {
+            // providers are applied in order, so the last one that has the key supplies its value;
+            // keys no provider has, such as a parent section, are skipped
+            for (var i = providers.Length - 1; i >= 0; i--)
+            {
+                if (!providers[i].TryGet(section.Path, out var value))
+                    continue;
+
+                ConfigurationEntry entry = new()
+                {
+                    Key = section.Path,
+                    Value = value,
+                    Provider = providers[i].ToString(),
+                };
+                entries.Add(entry);
+
+                break;
+            }
+
+            AddEntries(section.GetChildren(), providers, entries);
+        }
+    }
+
+
+    [LoggerMessage(1, LogLevel.Information, "Diagnostics routes mapped; config-debugger: {ConfigurationEnabled}, claims-check: {ClaimsCheckEnabled}, cache-clear: {CacheClearEnabled}")]
     static partial void LogDiagnosticsRoutesMapped(
         ILogger logger,
         bool configurationEnabled,
-        bool healthCheckEnabled,
         bool claimsCheckEnabled,
         bool cacheClearEnabled);
 
     [LoggerMessage(2, LogLevel.Information, "Configuration debug requested by {UserName}")]
     static partial void LogConfigurationDebugRequested(ILogger logger, string userName);
-
-    [LoggerMessage(3, LogLevel.Information, "Health check requested by {UserName}")]
-    static partial void LogHealthCheckRequested(ILogger logger, string userName);
 
     [LoggerMessage(4, LogLevel.Information, "Claims check requested by {UserName}")]
     static partial void LogClaimsCheckRequested(ILogger logger, string userName);
@@ -304,4 +301,7 @@ public partial class DiagnosticsEndpoint(ILogger<DiagnosticsEndpoint> logger, IO
 
     [LoggerMessage(7, LogLevel.Error, "Error processing request: {ErrorMessage}")]
     static partial void LogEndPointException(ILogger logger, Exception exception, string errorMessage);
+
+    [LoggerMessage(8, LogLevel.Warning, "Configuration is not an IConfigurationRoot. Unable to retrieve provider information.")]
+    static partial void LogConfigurationRootUnavailable(ILogger logger);
 }

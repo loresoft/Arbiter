@@ -1,4 +1,4 @@
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Describes an additional claim to include in logging scopes and activity tags.
@@ -49,4 +49,14 @@ public sealed record ClaimLoggingType
     /// Gets the optional activity tag name to write.
     /// </summary>
     public string? ActivityTagName { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether every value of the claim types is written, instead of only the first.
+    /// </summary>
+    /// <value>
+    /// <see langword="true"/> to write the distinct values of every listed claim type, in order and joined by a comma;
+    /// <see langword="false"/> to write the first non-empty value. The default is <see langword="false"/>.
+    /// </value>
+    /// <remarks>Use for multi-valued claims, such as the <c>amr</c> authentication methods or roles.</remarks>
+    public bool IncludeAllValues { get; init; }
 }

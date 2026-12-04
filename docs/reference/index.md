@@ -24,6 +24,7 @@ This API reference provides comprehensive documentation for the Arbiter library 
 - **Arbiter.CommandQuery.MongoDB** - MongoDB-specific handlers for document database operations
 - **Arbiter.CommandQuery.Endpoints** - Minimal API endpoints for exposing commands and queries via HTTP
 - **Arbiter.CommandQuery.Mvc** - ASP.NET Core MVC controllers for traditional web API development
+- **Arbiter.Server** - ASP.NET Core middleware, endpoint routing, diagnostics and problem details with no dependency beyond the ASP.NET Core shared framework
 
 ### Communication Libraries
 

@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Arbiter.CommandQuery.Endpoints;
+namespace Arbiter.Server;
 
 /// <summary>
 /// Middleware that logs HTTP request/response metadata (method, path, status code, and elapsed time),
@@ -67,23 +67,39 @@ public partial class RequestLoggingMiddleware
         // capture request details
         var requestMethod = context.Request.Method;
 
-        // capture request body if configured
-        var requestBody = await ReadBody(context.Request).ConfigureAwait(false);
+        // buffer the request body if configured; it is read after the response status is known
+        var bodyStream = BufferBody(context.Request);
+
+        Exception? exception = null;
 
         try
         {
             await _next(context).ConfigureAwait(false);
         }
+        catch (Exception ex)
+        {
+            // the exception is handled further up the pipeline; keep it so the request is logged as failed
+            exception = ex;
+            throw;
+        }
         finally
         {
             // capture response details
-            var statusCode = context.Response.StatusCode;
+            var statusCode = ComputeStatusCode(context, exception);
 
             // determine log level based on status code
             LogLevel logLevel = ComputeLevel(statusCode);
 
             // calculate elapsed time
             var elapsed = Stopwatch.GetElapsedTime(timestamp);
+
+            // read the buffered request body only when it will be written
+            string? requestBody = null;
+            if (bodyStream is not null && ShouldIncludeBody(statusCode, exception is not null) && _logger.IsEnabled(logLevel))
+            {
+                requestBody = await ReadBody(bodyStream, context.RequestAborted).ConfigureAwait(false);
+                requestBody = RedactBody(context, requestBody);
+            }
 
             // Create the claim-based scope here (in finally) so we capture the final authenticated user state
             // after downstream middleware/endpoint execution. Creating it before _next could capture an early
@@ -96,6 +112,30 @@ public partial class RequestLoggingMiddleware
             else
                 LogRequestBody(_logger, logLevel, requestMethod, requestPath, statusCode, elapsed.TotalMilliseconds, requestBody);
         }
+    }
+
+    /// <summary>
+    /// Computes the status code to log, accounting for an exception that escaped the downstream pipeline.
+    /// </summary>
+    /// <param name="context">The HTTP context for the current request.</param>
+    /// <param name="exception">The exception that escaped the downstream pipeline, if any.</param>
+    /// <returns>The status code the client receives.</returns>
+    /// <remarks>
+    /// When an exception escapes before the response has started, the exception handler upstream writes the response,
+    /// so the status code is resolved the way <see cref="ProblemDetailsExtensions"/> maps the exception: 400 for a
+    /// validation exception, the status code stored in its <see cref="Exception.Data"/>, otherwise 500.
+    /// </remarks>
+    private static int ComputeStatusCode(HttpContext context, Exception? exception)
+    {
+        // once the response has started, its status code is what the client received
+        if (exception is null || context.Response.HasStarted)
+            return context.Response.StatusCode;
+
+        if (context.RequestAborted.IsCancellationRequested)
+            return StatusCodes.Status499ClientClosedRequest;
+
+        // the response status is still the default; the exception will be turned into an error response upstream
+        return ProblemDetailsExtensions.GetStatusCode(exception) ?? StatusCodes.Status500InternalServerError;
     }
 
     /// <summary>
@@ -124,7 +164,7 @@ public partial class RequestLoggingMiddleware
     /// <returns><c>true</c> if the request body should be logged; otherwise, <c>false</c>.</returns>
     private bool ShouldLogBody(HttpRequest request)
     {
-        if (!_options.IncludeRequestBody)
+        if (_options.IncludeRequestBody is not (RequestBodyLogging.Always or RequestBodyLogging.OnError))
             return false;
 
         if (request.ContentLength is null or 0)
@@ -155,47 +195,107 @@ public partial class RequestLoggingMiddleware
     }
 
     /// <summary>
-    /// Reads the request body as a string for logging purposes.
+    /// Determines whether the buffered request body should be included for a completed request.
     /// </summary>
-    /// <param name="request">The HTTP request containing the body to read.</param>
+    /// <param name="statusCode">The response status code.</param>
+    /// <param name="failed">Whether an exception escaped the downstream pipeline.</param>
+    /// <returns><see langword="true"/> if the request body should be included; otherwise, <see langword="false"/>.</returns>
+    private bool ShouldIncludeBody(int statusCode, bool failed)
+        => _options.IncludeRequestBody switch
+        {
+            RequestBodyLogging.Always => true,
+            RequestBodyLogging.OnError => failed || statusCode >= StatusCodes.Status400BadRequest,
+            _ => false,
+        };
+
+    /// <summary>
+    /// Enables buffering of the request body so it can be read for logging after the request completes.
+    /// </summary>
+    /// <param name="request">The HTTP request whose body to buffer.</param>
     /// <returns>
-    /// A <see cref="ValueTask{TResult}"/> containing the request body as a string,
-    /// or <c>null</c> if the body should not be logged or an error occurs.
+    /// The seekable request body stream, or <see langword="null"/> if the body should not be logged or buffering fails.
     /// </returns>
     /// <remarks>
-    /// This method enables buffering on the request to allow multiple reads of the body stream.
-    /// Any errors during reading are silently ignored and return <c>null</c>.
+    /// The buffered stream is captured so a body stream replaced further down the pipeline is not read instead.
     /// </remarks>
-    private async ValueTask<string?> ReadBody(HttpRequest request)
+    private Stream? BufferBody(HttpRequest request)
     {
-        if (!_options.IncludeRequestBody || !ShouldLogBody(request))
+        if (!ShouldLogBody(request))
             return null;
 
         try
         {
-            // enable buffering to allow multiple reads
+            // keep the bytes downstream reads so the body can be replayed after the request completes
             request.EnableBuffering();
 
-            // read the body stream directly
+            return request.Body;
+        }
+        catch
+        {
+            // ignore any errors buffering the body for logging
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads the buffered request body as a string for logging purposes.
+    /// </summary>
+    /// <param name="body">The seekable request body stream returned by <see cref="BufferBody"/>.</param>
+    /// <param name="cancellationToken">The token to cancel the read when the request is aborted.</param>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> containing the request body as a string, or <see langword="null"/> if an error occurs.
+    /// </returns>
+    /// <remarks>
+    /// Rewinding replays the bytes downstream already read from the buffer, then reads any part of the body it left
+    /// unread. Any errors during reading, such as the body being disposed downstream, are ignored and return <see langword="null"/>.
+    /// </remarks>
+    private static async ValueTask<string?> ReadBody(Stream body, CancellationToken cancellationToken)
+    {
+        try
+        {
+            body.Position = 0;
+
             using var reader = new StreamReader(
-                request.Body,
+                body,
                 encoding: Encoding.UTF8,
                 detectEncodingFromByteOrderMarks: false,
                 bufferSize: DefaultBufferSize,
                 leaveOpen: true);
 
-            var bodyAsText = await reader
-                .ReadToEndAsync(request.HttpContext.RequestAborted)
+            return await reader
+                .ReadToEndAsync(cancellationToken)
                 .ConfigureAwait(false);
-
-            // reset the request body stream position for further processing
-            request.Body.Position = 0;
-
-            return bodyAsText;
         }
         catch
         {
             // ignore any errors reading the body for logging
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Redacts the request body with the configured <see cref="RequestLoggingOptions.RequestBodyRedactor"/>.
+    /// </summary>
+    /// <param name="context">The HTTP context for the current request.</param>
+    /// <param name="body">The request body read for logging.</param>
+    /// <returns>
+    /// The redacted request body, the body unchanged when no redactor is configured, or <see langword="null"/>
+    /// when the redactor returns <see langword="null"/> or throws.
+    /// </returns>
+    private string? RedactBody(HttpContext context, string? body)
+    {
+        var redactor = _options.RequestBodyRedactor;
+        if (redactor is null || string.IsNullOrEmpty(body))
+            return body;
+
+        try
+        {
+            return redactor(context, body);
+        }
+        catch (Exception ex)
+        {
+            // never log a body that could not be redacted
+            LogRedactionFailed(_logger, ex);
             return null;
         }
     }
@@ -205,4 +305,7 @@ public partial class RequestLoggingMiddleware
 
     [LoggerMessage(EventId = 2, Message = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms;\n{RequestBody}")]
     private static partial void LogRequestBody(ILogger logger, LogLevel logLevel, string? requestMethod, string? requestPath, int statusCode, double elapsed, string? requestBody);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Request body redaction failed; the request is logged without its body")]
+    private static partial void LogRedactionFailed(ILogger logger, Exception exception);
 }

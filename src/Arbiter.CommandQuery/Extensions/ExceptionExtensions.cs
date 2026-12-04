@@ -36,6 +36,18 @@ public static class ExceptionExtensions
     /// </summary>
     /// <param name="exception">The exception to convert</param>
     /// <returns>A <see cref="ProblemDetails"/> instance based on the exception</returns>
+    /// <remarks>
+    /// <para>
+    /// <see cref="System.ComponentModel.DataAnnotations.ValidationException"/> is converted to a 400 Bad Request with its
+    /// validation errors.
+    /// </para>
+    /// <para>
+    /// Any other exception uses the status code stored in <see cref="Exception.Data"/> under
+    /// <see cref="DomainException.StatusCodeDataKey"/>, as an <see cref="int"/> or <see cref="HttpStatusCode"/> in the
+    /// 100-599 range, and the errors stored under <see cref="DomainException.ErrorsDataKey"/>. <see cref="DomainException"/>
+    /// stores both, and other exceptions can set them directly. Without a status code the result is a 500 Internal Server Error.
+    /// </para>
+    /// </remarks>
     public static ProblemDetails ToProblemDetails(this Exception exception)
     {
         var problemDetails = new ProblemDetails();
@@ -58,21 +70,20 @@ public static class ExceptionExtensions
                 problemDetails.Errors = errors;
                 break;
 
-            case DomainException domainException:
-                var reasonPhrase = GetReasonPhrase(domainException.StatusCode);
+            case not null when TryGetStatusCode(workingException, out var statusCode):
+                var reasonPhrase = GetReasonPhrase(statusCode);
                 if (reasonPhrase.IsNullOrWhiteSpace())
                     reasonPhrase = "Internal Server Error";
 
                 problemDetails.Title = reasonPhrase;
-                problemDetails.Status = domainException.StatusCode;
-
-                if (domainException.Errors != null)
-                    problemDetails.Errors = domainException.Errors;
-
+                problemDetails.Status = statusCode;
+                problemDetails.Errors = GetErrors(workingException);
                 break;
+
             default:
                 problemDetails.Title = "Internal Server Error.";
                 problemDetails.Status = 500;
+                problemDetails.Errors = GetErrors(workingException);
                 break;
         }
 
@@ -86,6 +97,32 @@ public static class ExceptionExtensions
 
         return problemDetails;
     }
+
+    /// <summary>
+    /// Gets the status code stored in <see cref="Exception.Data"/> under <see cref="DomainException.StatusCodeDataKey"/>.
+    /// </summary>
+    /// <param name="exception">The exception to read.</param>
+    /// <param name="statusCode">The status code, when the method returns <see langword="true"/>.</param>
+    /// <returns><see langword="true"/> when the key holds a valid HTTP status code (100-599); otherwise <see langword="false"/>.</returns>
+    private static bool TryGetStatusCode(Exception exception, out int statusCode)
+    {
+        statusCode = exception.Data[DomainException.StatusCodeDataKey] switch
+        {
+            int value => value,
+            HttpStatusCode value => (int)value,
+            _ => 0,
+        };
+
+        return statusCode is >= 100 and <= 599;
+    }
+
+    /// <summary>
+    /// Gets the errors stored in <see cref="Exception.Data"/> under <see cref="DomainException.ErrorsDataKey"/>.
+    /// </summary>
+    /// <param name="exception">The exception to read.</param>
+    /// <returns>The errors, or <see langword="null"/> when the key holds no errors.</returns>
+    private static IDictionary<string, string[]>? GetErrors(Exception? exception)
+        => exception?.Data[DomainException.ErrorsDataKey] as IDictionary<string, string[]>;
 
     /// <summary>
     /// Gets the HTTP reason phrase for the specified status code.

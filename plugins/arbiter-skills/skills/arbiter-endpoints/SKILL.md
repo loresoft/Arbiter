@@ -13,10 +13,13 @@ Minimal API surface that exposes the generic `Arbiter.CommandQuery` commands and
 dotnet add package Arbiter.CommandQuery.Endpoints
 ```
 
+`IEndpointRoute`, `MapEndpointRoutes`, `WithEntityMetadata`, `ProblemDetailsExtensions`, `UseRequestLogging` and `AddDiagnosticRoutes` live in the `Arbiter.Server` package and namespace (ASP.NET Core shared framework only), which this package references — import both namespaces.
+
 ## Register
 
 ```csharp
 using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
 
 var builder = WebApplication.CreateBuilder(args);
 

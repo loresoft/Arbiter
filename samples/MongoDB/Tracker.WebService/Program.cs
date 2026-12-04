@@ -1,5 +1,6 @@
 
 using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
 
 using AspNetCore.SecurityKey;
 
@@ -138,7 +139,7 @@ public static class Program
             app.UseResponseCompression();
         }
 
-        app.UseRequestLogging(config => config.IncludeRequestBody = true);
+        app.UseRequestLogging(config => config.IncludeRequestBody = RequestBodyLogging.Always);
 
         app.UseExceptionHandler();
         app.UseStatusCodePages();

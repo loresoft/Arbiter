@@ -1,4 +1,4 @@
-using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;

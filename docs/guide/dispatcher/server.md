@@ -55,6 +55,7 @@ The following example is adapted from `samples/EntityFramework/src/Tracker.Web/P
 ```csharp
 using Arbiter.CommandQuery.Endpoints;
 using Arbiter.Dispatcher.Server;
+using Arbiter.Server;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 

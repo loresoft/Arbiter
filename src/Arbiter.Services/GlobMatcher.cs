@@ -44,7 +44,12 @@ namespace Arbiter.Services;
 /// bool match4 = matcher4.IsMatch("test.txt");  // false
 /// </code>
 /// </example>
-public class GlobMatcher
+#if ARBITER_SERVICES_INTERNAL
+internal
+#else
+public
+#endif
+class GlobMatcher
 {
     private readonly ReadOnlyMemory<char> _pattern;
     private readonly bool _caseSensitive;

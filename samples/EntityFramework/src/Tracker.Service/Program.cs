@@ -1,6 +1,7 @@
 
 using Arbiter.CommandQuery;
 using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
 using Arbiter.OpenTelemetry.Server;
 
 using AspNetCore.SecurityKey;
@@ -58,8 +59,10 @@ public static class Program
         services
             .AddAuthorization();
 
+        // return exceptions as problem details, with the status code and errors read from Exception.Data;
+        // exception details are included in the Development environment only
         services
-           .AddProblemDetails()
+           .AddProblemDetails(ProblemDetailsExtensions.Configure)
            .AddValidation();
 
         services
@@ -79,6 +82,9 @@ public static class Program
                 // sample application opts in to the sensitive diagnostics routes
                 options.ConfigurationEnabled = true;
                 options.CacheClearEnabled = true;
+
+                // don't echo the security key header from the claims-check route
+                options.Redaction.RedactHeader("X-API-KEY");
             });
 
         services
@@ -106,8 +112,10 @@ public static class Program
         app.UseDefaultFiles();
         app.UseStaticFiles();
 
-        app.UseRequestLogging(config => config.IncludeRequestBody = true);
-                
+        // registered after static files so they are not logged; an exception that escapes is logged with the status
+        // code ProblemDetailsExtensions maps it to, which is the status code the exception handler writes
+        app.UseRequestLogging(config => config.IncludeRequestBody = RequestBodyLogging.Always);
+
         app.UseHttpsRedirection();
 
         app.UseAuthentication();

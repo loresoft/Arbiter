@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
-namespace Arbiter.CommandQuery.Endpoints.Tests;
+namespace Arbiter.Server.Tests;
 
 public class LocalhostAuthorizationHandlerTests
 {

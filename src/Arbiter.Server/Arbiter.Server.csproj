@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Description>ASP.NET Core server infrastructure for Arbiter: request and claim logging middleware, endpoint route registration, diagnostics endpoints, localhost authorization and problem details</Description>
+    <PackageTags>$(PackageTags); AspNetCore; Middleware; Diagnostics</PackageTags>
+    <!-- compile linked Arbiter.Services sources as internal so this package depends on nothing but the shared framework -->
+    <DefineConstants>$(DefineConstants);ARBITER_SERVICES_INTERNAL</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Features>runtime-async=on</Features>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Arbiter.Services\GlobMatcher.cs" Link="Internal\GlobMatcher.cs" />
+  </ItemGroup>
+
+</Project>

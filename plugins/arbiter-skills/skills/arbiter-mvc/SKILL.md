@@ -25,7 +25,16 @@ var app = builder.Build();
 app.MapControllers();
 ```
 
-There's no special `AddXxx` for the MVC package — controllers register through `AddControllers()` like any other.
+Controllers register through `AddControllers()` like any other. To return exceptions as problem details, register the built-in problem details services with `ProblemDetailsExtensions` (in the `Arbiter.Server` package, referenced by this one). `DomainException` stores its status code and errors in `Exception.Data`, where `ProblemDetailsExtensions` reads them, so it needs no mapping; other exceptions set `ProblemDetailsExtensions.StatusCodeDataKey` and `ErrorsDataKey` in their `Data` the same way:
+
+```csharp
+using Arbiter.Server;
+
+builder.Services.AddProblemDetails(ProblemDetailsExtensions.Configure);
+
+var app = builder.Build();
+app.UseExceptionHandler();
+```
 
 ## Canonical pattern — one controller per entity
 
