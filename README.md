@@ -36,7 +36,6 @@ Arbiter is designed for building clean, modular architectures like Vertical Slic
 - [Contributing](#contributing)
 - [License](#license)
 - [Change Log](#change-log)
-  - [Migrating to Version 7](#migrating-from-version-6x)
 
 ## Quick Start
 
