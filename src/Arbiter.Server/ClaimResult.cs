@@ -21,6 +21,16 @@ public sealed class ClaimResult
     public string? Host { get; set; }
 
     /// <summary>
+    /// Gets or sets the name of the authenticated user.
+    /// </summary>
+    public string? UserName { get; set; }
+
+    /// <summary>
+    /// Gets or sets the type of authentication used to authenticate the current user.
+    /// </summary>
+    public string? AuthenticationType { get; set; }
+
+    /// <summary>
     /// Gets or sets the request headers.
     /// </summary>
     public IList<RequestValue>? Headers { get; set; }
@@ -54,4 +64,5 @@ public sealed class ClaimResult
     /// Gets or sets the local port on which the request was received.
     /// </summary>
     public int LocalPort { get; set; }
+
 }

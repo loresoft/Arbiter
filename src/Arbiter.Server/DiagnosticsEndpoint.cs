@@ -221,6 +221,9 @@ public partial class DiagnosticsEndpoint(
                 Scheme = request.Scheme,
                 Host = request.Host.Value,
 
+                UserName = user?.Identity?.Name ?? "Anonymous",
+                AuthenticationType = user?.Identity?.AuthenticationType ?? "None",
+
                 Headers = headers,
                 Cookies = cookies,
                 Claims = claims,
