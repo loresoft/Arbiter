@@ -13,6 +13,7 @@ The `Arbiter.Components` package provides reusable Blazor building blocks for Ar
 - A two-model edit pattern that separates the server `TReadModel` snapshot from the editable `TUpdateModel`
 - Built-in change tracking, busy state, cancellation, and disposal handling
 - An `INotificationService` for short-lived, non-blocking toast messages
+- An `ApplicationUpdateAlert` that asks WebAssembly users to refresh after a new version is deployed
 - A `PrincipalComponentBase` for authorization, claims, and role access
 - Navigation, data grid, and string helper extensions
 

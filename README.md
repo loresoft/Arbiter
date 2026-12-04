@@ -799,6 +799,16 @@ builder.Services
     });
 ```
 
+#### Detecting a new deployment
+
+A WebAssembly client keeps running the version it was loaded with until the browser is refreshed. Opt in by chaining `AddApplicationVersionHandler()` on the dispatcher registration: the client then sends `EnvironmentOptions.ApplicationVersion` in the `X-Client-Version` header and the server returns its own in `X-Server-Version`, so the client detects a new deployment, even when the request fails. Add `<ApplicationUpdateAlert />` from `Arbiter.Components` to the main layout to ask the user to refresh, see [Detecting a new deployment](https://loresoft.github.io/Arbiter/guide/dispatcher/client.html#detecting-a-new-deployment).
+
+```csharp
+builder.Services
+    .AddMessagePackDispatcher((sp, client) => client.BaseAddress = new Uri(builder.HostEnvironment.BaseAddress))
+    .AddApplicationVersionHandler();
+```
+
 #### Sending commands and queries
 
 Inject `IDispatcher` or the higher-level `IDispatcherDataService` into any component or service:

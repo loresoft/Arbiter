@@ -32,7 +32,7 @@
     <PackageVersion Include="LoreSoft.Blazor.Controls" Version="14.0.0" />
     <PackageVersion Include="MailKit" Version="5.0.0" />
     <PackageVersion Include="MediatR" Version="15.0.0" />
-    <PackageVersion Include="MessagePack" Version="4.0.0-rc.1" />
+    <PackageVersion Include="MessagePack" Version="4.0.0" />
     <PackageVersion Include="Meziantou.Analyzer" Version="3.0.344" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.Authorization" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0" />
@@ -77,7 +77,6 @@
     <PackageVersion Include="Rocks" Version="11.0.0" />
     <PackageVersion Include="Scalar.AspNetCore" Version="3.4.2" />
     <PackageVersion Include="SendGrid.Extensions.DependencyInjection" Version="1.0.1" />
-    <PackageVersion Include="Serilog.AspNetCore" Version="11.0.0" />
     <PackageVersion Include="SimpleBase" Version="5.6.4" />
     <PackageVersion Include="starkbank-ecdsa" Version="1.3.3" />
     <PackageVersion Include="System.Linq.Dynamic.Core" Version="1.8.0" />
@@ -85,7 +84,7 @@
     <PackageVersion Include="TestHost.Abstracts" Version="3.0.0" />
     <PackageVersion Include="Testcontainers.MongoDb" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
-    <PackageVersion Include="TUnit" Version="1.90.2" />
+    <PackageVersion Include="TUnit" Version="1.90.3" />
     <PackageVersion Include="Twilio" Version="8.3.0" />
     <PackageVersion Include="Ulid" Version="1.4.1" />
     <PackageVersion Include="Verify.TUnit" Version="33.8.0" />

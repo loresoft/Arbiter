@@ -42,6 +42,7 @@ public static class ServiceRegistration
                     var hostEnvironment = sp.GetRequiredService<IOptions<EnvironmentOptions>>();
                     client.BaseAddress = hostEnvironment.Value.BaseAddress.ToUri();
                 })
+                .AddApplicationVersionHandler()
                 .AddHttpMessageHandler<ProgressBarHandler>();
 
         }

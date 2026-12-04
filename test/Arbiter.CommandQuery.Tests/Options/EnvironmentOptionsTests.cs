@@ -1,3 +1,5 @@
+using System.Reflection;
+
 using Arbiter.CommandQuery.Options;
 
 using Microsoft.Extensions.Configuration;
@@ -79,6 +81,52 @@ public class EnvironmentOptionsTests
         var options = ResolveOptions(services);
 
         options.EnvironmentName.Should().Be("Testing");
+    }
+
+    [Test]
+    public void ApplicationVersionDefaultsToEntryAssemblyInformationalVersion()
+    {
+        var expected = System.Reflection.Assembly
+            .GetEntryAssembly()?
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+            .InformationalVersion;
+
+        var services = new ServiceCollection();
+        services.AddSingleton(CreateConfiguration());
+        services.AddEnvironmentOptions();
+
+        var options = ResolveOptions(services);
+
+        expected.Should().NotBeNullOrEmpty();
+        options.ApplicationVersion.Should().Be(expected);
+    }
+
+    [Test]
+    public void ApplicationVersionFromConfigurationOverridesEntryAssembly()
+    {
+        var values = new Dictionary<string, string?> { ["ApplicationVersion"] = "2.0.0-configured" };
+
+        var services = new ServiceCollection();
+        services.AddSingleton(CreateConfiguration(values));
+        services.AddEnvironmentOptions();
+
+        var options = ResolveOptions(services);
+
+        options.ApplicationVersion.Should().Be("2.0.0-configured");
+    }
+
+    [Test]
+    public void ApplicationVersionFromDelegateOverridesConfiguration()
+    {
+        var values = new Dictionary<string, string?> { ["ApplicationVersion"] = "2.0.0-configured" };
+
+        var services = new ServiceCollection();
+        services.AddSingleton(CreateConfiguration(values));
+        services.AddEnvironmentOptions(options => options.ApplicationVersion = "3.0.0-code");
+
+        var options = ResolveOptions(services);
+
+        options.ApplicationVersion.Should().Be("3.0.0-code");
     }
 
     private sealed class TestHostEnvironment : IHostEnvironment

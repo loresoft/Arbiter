@@ -44,7 +44,12 @@ public static class Program
 
     private static void ConfigureLogging(IHostApplicationBuilder builder)
     {
-        builder.AddOpenTelemetry(options => options.BuildVersion = ThisAssembly.FileVersion);
+        builder.AddOpenTelemetry(options =>
+        {
+            options.BuildVersion = ThisAssembly.FileVersion;
+            options.FilteredSegments.Add("/livez");
+            options.FilteredSegments.Add("/healthz");
+        });
     }
 
     private static void ConfigureServices(IHostApplicationBuilder builder)
@@ -82,6 +87,7 @@ public static class Program
                 // sample application opts in to the sensitive diagnostics routes
                 options.ConfigurationEnabled = true;
                 options.CacheClearEnabled = true;
+                options.AuthorizationPolicy = SecurityKeyAuthenticationDefaults.AuthenticationScheme;
 
                 // don't echo the security key header from the claims-check route
                 options.Redaction.RedactHeader("X-API-KEY");
@@ -94,7 +100,8 @@ public static class Program
         services
             .AddResponseCompression(options => options.EnableForHttps = true);
 
-        services.AddEnvironmentOptions();
+        services
+            .AddEnvironmentOptions();
     }
 
     private static void ConfigureMiddleware(WebApplication app)
@@ -114,7 +121,12 @@ public static class Program
 
         // registered after static files so they are not logged; an exception that escapes is logged with the status
         // code ProblemDetailsExtensions maps it to, which is the status code the exception handler writes
-        app.UseRequestLogging(config => config.IncludeRequestBody = RequestBodyLogging.Always);
+        app.UseRequestLogging(config =>
+        {
+            config.IncludeRequestBody = RequestBodyLogging.Always;
+            config.IgnorePath("/livez");
+            config.IgnorePath("/healthz");
+        });
 
         app.UseHttpsRedirection();
 

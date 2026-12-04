@@ -63,6 +63,10 @@ public static class CommandQueryExtensions
     /// configuration value or the <paramref name="configure"/> delegate overrides this default.
     /// </para>
     /// <para>
+    /// <see cref="EnvironmentOptions.ApplicationVersion"/> defaults to the informational version of the entry assembly. An explicit
+    /// <c>ApplicationVersion</c> configuration value or the <paramref name="configure"/> delegate overrides this default.
+    /// </para>
+    /// <para>
     /// This method can be called multiple times; the configuration binding is only registered once.
     /// </para>
     /// </remarks>

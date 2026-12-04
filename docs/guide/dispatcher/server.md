@@ -102,6 +102,24 @@ The server resolves this value using `Type.GetType(requestTypeName)`. If the hea
 
 > **Note:** The `X-Message-Request-Type` header is set automatically by `JsonDispatcher` and `MessagePackDispatcher`. Application code does not need to set it manually. See [Client](client.md) for details.
 
+## Application version headers
+
+The endpoint returns `EnvironmentOptions.ApplicationVersion` in the `X-Server-Version` header of every response, including Problem Details error responses. A WebAssembly client compares it with its own version to detect that a new version of the application was deployed while the browser stayed open. See [Detecting a new deployment](client.md#detecting-a-new-deployment).
+
+```text
+X-Server-Version: 1.4.2+5f3c9a1
+```
+
+The version defaults to the informational version of the entry assembly. Call `AddEnvironmentOptions` (or `AddCommandQuery`) to set it from the root level `ApplicationVersion` configuration key or in code:
+
+```csharp
+builder.Services.AddEnvironmentOptions(options => options.ApplicationVersion = ThisAssembly.InformationalVersion);
+```
+
+A version longer than 128 characters, or with control or non-ASCII characters, is not sent, and a warning is logged when the endpoint is created.
+
+A client that opts in with `AddApplicationVersionHandler()` sends its own version in the `X-Client-Version` header. The endpoint adds it to the dispatcher activity as the `dispatch.client_version` tag, so traces show how many clients still run a previous deployment. The value is client input: a value that is not a valid version is ignored.
+
 ## Serialization formats
 
 The endpoint selects a format based on the `Content-Type` header of the incoming request:
@@ -249,6 +267,7 @@ The `DispatcherEndpoint` uses structured logging at the following levels:
 | :--- | :--- |
 | `Warning` | Missing or empty `X-Message-Request-Type` header |
 | `Warning` | Unable to resolve request type from header value |
+| `Warning` | `ApplicationVersion` is not a valid header value, so `X-Server-Version` is not sent |
 | `Warning` | Failed to deserialize request body |
 | `Error` | Unhandled exception during dispatch |
 
@@ -290,6 +309,7 @@ var user = await dispatcher.Send<EntityIdentifierQuery<int, UserReadModel>, User
 POST /api/dispatcher/send HTTP/2
 Content-Type: application/x-msgpack
 X-Message-Request-Type: Arbiter.CommandQuery.Queries.EntityIdentifierQuery`2[[System.Int32,...],[Tracker.Domain.UserReadModel,...]], Arbiter.CommandQuery
+X-Client-Version: 1.4.2+5f3c9a1
 
 <MessagePack-encoded body>
 ```
@@ -315,6 +335,7 @@ X-Message-Request-Type: Arbiter.CommandQuery.Queries.EntityIdentifierQuery`2[[Sy
 HTTP/2 200 OK
 Content-Type: application/x-msgpack
 X-Message-Response-Type: Tracker.Domain.UserReadModel, Tracker.Shared
+X-Server-Version: 1.4.2+5f3c9a1
 
 <MessagePack-encoded body>
 ```

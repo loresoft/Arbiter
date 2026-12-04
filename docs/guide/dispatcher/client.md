@@ -299,6 +299,73 @@ builder.Services.AddHybridCache();
 
 Commands that implement `ICacheExpire` automatically invalidate matching cache entries by key and tag after a successful dispatch.
 
+## Detecting a new deployment
+
+A Blazor WebAssembly client keeps running the version it was loaded with until the browser is refreshed. When a new version of the application is deployed, a browser that stayed open sends requests from the previous client to the new server. Those requests can fail, for example when a request type was renamed or a model changed shape.
+
+To detect this, opt in by adding `ApplicationVersionHandler` to the dispatcher `HttpClient`. With the handler, the client and server exchange application versions on every request:
+
+- The client sends `EnvironmentOptions.ApplicationVersion` in the `X-Client-Version` header.
+- The server returns its own `EnvironmentOptions.ApplicationVersion` in the `X-Server-Version` header of every response, including error responses.
+- `ApplicationVersionHandler` reports the server version to the `ApplicationVersionMonitor` singleton before the response is checked or deserialized, so a mismatch is detected even when the request fails.
+
+`AddMessagePackDispatcher` and `AddJsonDispatcher` do not add the handler. Chain `AddApplicationVersionHandler()` on the builder they return:
+
+```csharp
+services
+    .AddMessagePackDispatcher(client => client.BaseAddress = new Uri(baseAddress))
+    .AddApplicationVersionHandler();
+```
+
+Use the same method when you register the dispatcher `HttpClient` yourself, or to report the version from other clients that call the same server:
+
+```csharp
+services
+    .AddHttpClient<MessagePackDispatcher>(client => client.BaseAddress = new Uri(baseAddress))
+    .AddApplicationVersionHandler();
+```
+
+Without the handler, `ApplicationVersionMonitor` is still registered, so components that depend on it resolve in every render mode, but it never detects a mismatch.
+
+### The application version
+
+The version is the version of your application, not of Arbiter. `EnvironmentOptions.ApplicationVersion` defaults to the informational version of the entry assembly: the host project on the server and the client project in WebAssembly. Both report the same value when the solution is built with one version, for example by passing `-p:Version` to the build. When the projects are versioned separately, set the same value on both sides:
+
+```csharp
+builder.Services.AddEnvironmentOptions(options =>
+{
+    options.BaseAddress = builder.HostEnvironment.BaseAddress;
+    options.EnvironmentName = builder.HostEnvironment.Environment;
+    options.ApplicationVersion = ThisAssembly.InformationalVersion;
+});
+```
+
+The value can also be set with the root level `ApplicationVersion` configuration key. A version is only sent when it has at most 128 printable ASCII characters.
+
+### Showing the update to the user
+
+Add the `ApplicationUpdateAlert` component from `Arbiter.Components` to the main layout. It renders nothing until the monitor detects a mismatch, then shows an alert with a button that reloads the page. See [Application update alert](../components/services.md#application-update-alert).
+
+```razor
+<ApplicationUpdateAlert />
+```
+
+To react in code instead, inject `ApplicationVersionMonitor` and handle `MismatchDetected`, or read `IsMismatch`, `ClientVersion` and `ServerVersion`. A mismatch stays detected for the life of the client, so a rolling deployment that briefly serves the previous version again does not hide it.
+
+By default the versions must be equal. To relax the comparison, for example to ignore build metadata, derive from `ApplicationVersionMonitor`, override `IsCompatible`, and register the derived monitor:
+
+```csharp
+public class IgnoreBuildMetadataMonitor(IOptions<EnvironmentOptions> options) : ApplicationVersionMonitor(options)
+{
+    protected override bool IsCompatible(string clientVersion, string serverVersion)
+        => string.Equals(clientVersion.Split('+')[0], serverVersion.Split('+')[0], StringComparison.Ordinal);
+}
+
+services.AddSingleton<ApplicationVersionMonitor, IgnoreBuildMetadataMonitor>();
+```
+
+> **Note:** When the client and server are on different origins, the server must allow `X-Client-Version` in `Access-Control-Allow-Headers`, otherwise the browser rejects every request sent through the handler. List `X-Server-Version` in `Access-Control-Expose-Headers` as well, otherwise the browser hides the header from the client.
+
 ## Blazor Auto render mode — client perspective
 
 In Blazor Auto render mode, a component starts in Server Interactive mode and later activates in WebAssembly. The `IDispatcher` registered for each environment determines how requests are sent:

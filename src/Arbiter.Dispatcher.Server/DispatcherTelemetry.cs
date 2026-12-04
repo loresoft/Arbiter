@@ -28,6 +28,9 @@ public static class DispatcherTelemetry
     /// <summary>Attribute: fully-qualified request type name.</summary>
     public const string RequestTypeTag = "dispatch.request_type";
 
+    /// <summary>Attribute: application version the client sent in the <c>X-Client-Version</c> header.</summary>
+    public const string ClientVersionTag = "dispatch.client_version";
+
     /// <summary>
     /// The single <see cref="ActivitySource"/> for all Arbiter.Dispatcher instrumentation.
     /// </summary>

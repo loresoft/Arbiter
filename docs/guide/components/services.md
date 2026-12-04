@@ -121,6 +121,39 @@ Custom base components can also extend `PrincipalComponentBase` to share behavio
 
 `BaseAddressResolver` implements `IBaseAddressResolver` and resolves the Blazor application base address, preferring the `NavigationManager` base URI and falling back to configuration. The configuration key is `BaseAddress`. `AddArbiterComponents` registers it automatically; it is used internally when a component or service needs the application base address.
 
+## Application update alert
+
+A Blazor WebAssembly client keeps running the version it was loaded with until the browser is refreshed. `ApplicationUpdateAlert` asks the user to refresh when a new version of the application has been deployed. It renders nothing until the `ApplicationVersionMonitor` registered by the dispatcher detects that the server returned a different version, then renders an alert with a button that reloads the page. The monitor only receives server versions when the WebAssembly dispatcher opts in with `AddApplicationVersionHandler()`; without it the alert never shows. See [Detecting a new deployment](../dispatcher/client.md#detecting-a-new-deployment) for how to opt in and how the versions are compared.
+
+Place it in the main layout:
+
+```razor
+<ApplicationBar />
+
+<ApplicationUpdateAlert />
+
+<main role="main">
+    @Body
+</main>
+```
+
+The default markup uses Bootstrap alert and button classes. Set `Message` and `RefreshText` to change the text, and the `class` attribute to replace the alert classes. To render your own markup, provide a template; the context exposes `ClientVersion`, `ServerVersion`, and a `Refresh` action:
+
+```razor
+<ApplicationUpdateAlert Context="update">
+    <div class="alert alert-info">
+        Version @update.ServerVersion is available.
+        <button class="btn btn-primary" @onclick="update.Refresh">Refresh</button>
+    </div>
+</ApplicationUpdateAlert>
+```
+
+Some behaviors to be aware of:
+
+- The page is never reloaded automatically, so the user can save their work first. A forced reload does not run the unsaved changes check of edit pages.
+- The alert is only rendered when the component runs in the browser. In Interactive Server rendering a refresh does not change the code that runs.
+- The component must be rendered interactively with WebAssembly to update, for example in the layout of an application with global WebAssembly or Auto interactivity. A component rendered statically on the server does not update.
+
 ## Next steps
 
 - [Component Extensions](extensions.md) — navigation, data grid, and string helpers

@@ -49,6 +49,15 @@ public static class HostApplicationBuilderExtensions
         var serverOptions = new OpenTelemetryServerOptions();
         configureOptions?.Invoke(serverOptions);
 
+        // read once, as the tracing filter runs for every request; a segment without a leading slash gets one, as it
+        // would otherwise throw in the filter, which leaves every request untraced
+        string[] filteredSegments =
+        [
+            .. serverOptions.FilteredSegments
+                .Where(segment => !string.IsNullOrWhiteSpace(segment))
+                .Select(segment => segment.StartsWith('/') ? segment : "/" + segment),
+        ];
+
         ConfigureLogging(builder.Logging, serverOptions);
 
         // add application metadata to both logs and telemetry, such as application name, build version, and environment name
@@ -96,7 +105,7 @@ public static class HostApplicationBuilderExtensions
             .WithTracing(tracing =>
             {
                 tracing
-                    .AddAspNetCoreInstrumentation(options => options.Filter = context => ShouldTraceRequest(context, serverOptions))
+                    .AddAspNetCoreInstrumentation(options => options.Filter = context => ShouldTraceRequest(context, filteredSegments))
                     .AddHttpClientInstrumentation()
                     .AddSqlClientInstrumentation()
                     .AddSource(
@@ -120,15 +129,20 @@ public static class HostApplicationBuilderExtensions
         return builder;
     }
 
-    private static bool ShouldTraceRequest(HttpContext context, OpenTelemetryServerOptions options)
+    private static bool ShouldTraceRequest(HttpContext context, string[] filteredSegments)
     {
-        if (options.FilteredSegments.Count == 0)
+        // a loop over an array doesn't allocate, where a lambda capturing the context would on every request
+        if (filteredSegments.Length == 0)
             return true;
 
-        return !options.FilteredSegments.Any(segment =>
-            !string.IsNullOrWhiteSpace(segment) &&
-            context.Request.Path.StartsWithSegments(segment, StringComparison.OrdinalIgnoreCase)
-        );
+        var path = context.Request.Path;
+        foreach (var segment in filteredSegments)
+        {
+            if (path.StartsWithSegments(segment, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        return true;
     }
 
     private static void ConfigureLogging(ILoggingBuilder logging, OpenTelemetryServerOptions options)

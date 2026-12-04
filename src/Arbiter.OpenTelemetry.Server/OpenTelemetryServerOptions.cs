@@ -30,6 +30,12 @@ public sealed class OpenTelemetryServerOptions
     /// <summary>
     /// Gets the list of request path segments to exclude from ASP.NET Core tracing.
     /// </summary>
+    /// <remarks>
+    /// A request is excluded when its path starts with a segment, matched by whole path segments and ignoring case, so
+    /// <c>/healthz</c> excludes <c>/healthz</c> and <c>/healthz/ready</c> but not <c>/healthzz</c>. A segment without a
+    /// leading slash, such as <c>healthz</c>, is matched as <c>/healthz</c>. The list is read once, when
+    /// OpenTelemetry is added.
+    /// </remarks>
     public IList<string> FilteredSegments { get; } = [];
 
 
@@ -72,8 +78,9 @@ public sealed class OpenTelemetryServerOptions
     /// <summary>
     /// Adds a request path segment to exclude from ASP.NET Core tracing.
     /// </summary>
-    /// <param name="segment">The request path segment to exclude.</param>
+    /// <param name="segment">The request path segment to exclude, such as <c>/healthz</c>.</param>
     /// <returns>The current <see cref="OpenTelemetryServerOptions" /> instance for chaining.</returns>
+    /// <remarks>See <see cref="FilteredSegments" /> for how a segment is matched.</remarks>
     public OpenTelemetryServerOptions AddFilteredSegment(string segment)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(segment);
