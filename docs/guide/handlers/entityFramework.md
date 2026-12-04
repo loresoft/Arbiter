@@ -147,6 +147,25 @@ public class Product : IHaveIdentifier<int>, IHaveTenant<int>
 }
 ```
 
+#### Optimistic Concurrency
+
+Give the entity a `long RowVersion` property configured as a concurrency token, and have the update model implement `ITrackConcurrency` (`EntityUpdateModel` does):
+
+```csharp
+public class Product : IHaveIdentifier<int>
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public long RowVersion { get; set; }
+}
+
+builder.Property(t => t.RowVersion)
+    .HasConversion<byte[]>()
+    .IsRowVersion();
+```
+
+When `EntityUpdateCommandHandler` updates an existing entity, it checks the update model's `RowVersion` against the stored row. If the row was changed or deleted after the caller loaded it, the handler throws a `DomainException` with status code 409 (Conflict) and the original `DbUpdateConcurrencyException` as the inner exception. Send back the `RowVersion` from the read model you loaded; a `RowVersion` of `0` skips the check.
+
 ## Model Classes
 
 ### Read Model
@@ -354,7 +373,7 @@ The handlers provide consistent error handling:
 
 - **Entity Not Found**: Returns `null` for queries, throws for commands requiring existing entities
 - **Validation Errors**: Throws `ValidationException` with detailed error information
-- **Concurrency Conflicts**: Throws `DbUpdateConcurrencyException` for concurrent modifications
+- **Concurrency Conflicts**: Throws `DomainException` with status code 409 (Conflict) when a row was changed or deleted after it was loaded; see [Optimistic Concurrency](#optimistic-concurrency)
 - **Domain Exceptions**: Propagates custom `DomainException` instances
 
 ## Performance Considerations

@@ -84,8 +84,7 @@ public class EntityCreateCommandHandler<TContext, TEntity, TKey, TCreateModel, T
             .ConfigureAwait(false);
 
         // save to database
-        await DataContext
-            .SaveChangesAsync(cancellationToken)
+        await SaveChanges(cancellationToken)
             .ConfigureAwait(false);
 
         // convert to read model

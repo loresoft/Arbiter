@@ -51,7 +51,10 @@ public class EntityUpdateCommandHandler<TContext, TEntity, TKey, TUpdateModel, T
     /// <item><description>If the entity is not found and <see cref="EntityUpdateCommand{TKey, TUpdateModel, TReadModel}.Upsert"/> is <see langword="false"/>, returns <see langword="null"/>.</description></item>
     /// <item><description>If the entity is not found and <see cref="EntityUpdateCommand{TKey, TUpdateModel, TReadModel}.Upsert"/> is <see langword="true"/>, a new <typeparamref name="TEntity"/> is created with <see cref="ITrackCreated"/> audit fields set.</description></item>
     /// </list>
-    /// The update model is mapped onto the entity, <see cref="ITrackUpdated"/> audit metadata is applied,
+    /// The update model is mapped onto the entity. When the entity exists and the update model implements
+    /// <see cref="ITrackConcurrency"/> with a non-zero <see cref="ITrackConcurrency.RowVersion"/>, that row version is
+    /// checked against the data store, and a <see cref="DomainException"/> with status code 409 (Conflict) is thrown
+    /// when the row changed after the caller loaded it. Then <see cref="ITrackUpdated"/> audit metadata is applied,
     /// registered <see cref="IEntityModifier{TEntity}"/> instances are applied with <see cref="EntityChangeOperation.Created"/>
     /// when the entity was inserted or <see cref="EntityChangeOperation.Updated"/> otherwise,
     /// changes are saved, and the entity is read back and projected to <typeparamref name="TReadModel"/> before being returned.
@@ -104,6 +107,10 @@ public class EntityUpdateCommandHandler<TContext, TEntity, TKey, TUpdateModel, T
         // copy updates from model to entity
         Mapper.Map(request.Model, entity);
 
+        // check the row version the caller loaded against the data store
+        if (operation == EntityChangeOperation.Updated && request.Model is ITrackConcurrency concurrency)
+            ApplyConcurrency(entity, concurrency);
+
         // apply update metadata
         if (entity is ITrackUpdated updateEntity)
         {
@@ -116,8 +123,7 @@ public class EntityUpdateCommandHandler<TContext, TEntity, TKey, TUpdateModel, T
             .ConfigureAwait(false);
 
         // save updates
-        await DataContext
-            .SaveChangesAsync(cancellationToken)
+        await SaveChanges(cancellationToken)
             .ConfigureAwait(false);
 
         // return read model

@@ -47,10 +47,15 @@ public static class ExceptionExtensions
     /// 100-599 range, and the errors stored under <see cref="DomainException.ErrorsDataKey"/>. <see cref="DomainException"/>
     /// stores both, and other exceptions can set them directly. Without a status code the result is a 500 Internal Server Error.
     /// </para>
+    /// <para>
+    /// The detail is the message of an exception that sets a status code, since that message is written for the caller
+    /// even when it wraps an inner exception. For any other exception the detail is the message of its innermost exception.
+    /// </para>
     /// </remarks>
     public static ProblemDetails ToProblemDetails(this Exception exception)
     {
         var problemDetails = new ProblemDetails();
+        var hasStatusCode = false;
 
         var workingException = Flatten(exception);
 
@@ -78,6 +83,7 @@ public static class ExceptionExtensions
                 problemDetails.Title = reasonPhrase;
                 problemDetails.Status = statusCode;
                 problemDetails.Errors = GetErrors(workingException);
+                hasStatusCode = true;
                 break;
 
             default:
@@ -90,9 +96,9 @@ public static class ExceptionExtensions
         if (workingException == null)
             return problemDetails;
 
-        var baseException = workingException.GetBaseException();
-
-        problemDetails.Detail = baseException.Message;
+        problemDetails.Detail = hasStatusCode
+            ? workingException.Message
+            : workingException.GetBaseException().Message;
         problemDetails.Exception = workingException.ToString();
 
         return problemDetails;
@@ -137,6 +143,7 @@ public static class ExceptionExtensions
             (int)HttpStatusCode.Unauthorized => "Unauthorized",
             (int)HttpStatusCode.Forbidden => "Forbidden",
             (int)HttpStatusCode.NotFound => "Not Found",
+            (int)HttpStatusCode.Conflict => "Conflict",
             (int)HttpStatusCode.InternalServerError => "Internal Server Error",
             _ => $"Status {statusCode}",
         };

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Security.Claims;
 
 using Arbiter.CommandQuery.Definitions;
@@ -37,6 +38,12 @@ public abstract class EntityDataContextHandlerBase<TContext, TEntity, TKey, TRea
     /// Represents the name of the read model type associated with <typeparamref name="TReadModel"/>.
     /// </summary>
     protected static readonly string ModelName = typeof(TReadModel).Name;
+
+    /// <summary>
+    /// The message of the <see cref="DomainException"/> thrown when a save fails because the row changed in the data store.
+    /// </summary>
+    protected const string ConcurrencyConflictMessage =
+        "This record was changed or deleted by someone else after you loaded it. Reload it to get the latest version, then try again.";
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EntityDataContextHandlerBase{TContext, TEntity, TKey, TReadModel, TRequest, TResponse}"/> class.
@@ -94,6 +101,64 @@ public abstract class EntityDataContextHandlerBase<TContext, TEntity, TKey, TRea
         await Pipeline
             .ApplyModifiers(entity, DataContext, operation, principal, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sets the row version the caller loaded as the original value of the <paramref name="entity"/>'s
+    /// <see cref="ITrackConcurrency.RowVersion"/> property, so saving the entity fails when the row changed since.
+    /// </summary>
+    /// <param name="entity">The tracked entity being saved.</param>
+    /// <param name="concurrency">The model holding the row version the caller loaded.</param>
+    /// <remarks>
+    /// <para>
+    /// Entity Framework compares the original value of a concurrency token, not its current value, with the data store.
+    /// The original value is the one read when the entity was loaded, so the caller's row version must be set as the
+    /// original value for the save to detect that another change happened after the caller loaded the row.
+    /// </para>
+    /// <para>
+    /// Does nothing when <see cref="ITrackConcurrency.RowVersion"/> is <c>0</c>, meaning the caller did not supply one,
+    /// or when <typeparamref name="TEntity"/> has no <see cref="long"/> property named <c>RowVersion</c> configured as
+    /// a concurrency token.
+    /// </para>
+    /// </remarks>
+    protected virtual void ApplyConcurrency(TEntity entity, ITrackConcurrency concurrency)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(concurrency);
+
+        if (concurrency.RowVersion == 0)
+            return;
+
+        var entry = DataContext.Entry(entity);
+
+        var property = entry.Metadata.FindProperty(nameof(ITrackConcurrency.RowVersion));
+        if (property is null || !property.IsConcurrencyToken || property.ClrType != typeof(long))
+            return;
+
+        entry.Property(property).OriginalValue = concurrency.RowVersion;
+    }
+
+    /// <summary>
+    /// Saves the changes in the data context.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
+    /// <exception cref="DomainException">
+    /// Thrown with status code 409 (Conflict) when the save fails with a <see cref="DbUpdateConcurrencyException"/>,
+    /// because a row was changed or deleted in the data store after it was loaded.
+    /// </exception>
+    protected virtual async ValueTask SaveChanges(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await DataContext
+                .SaveChangesAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new DomainException(HttpStatusCode.Conflict, ConcurrencyConflictMessage, ex);
+        }
     }
 
     /// <summary>

@@ -56,6 +56,31 @@ public class ExceptionExtensionsTests
     }
 
     [Test]
+    public void ToProblemDetailsWithStatusCodeUsesOuterMessageAsDetail()
+    {
+        var inner = new InvalidOperationException("Expected to affect 1 row(s), but actually affected 0 row(s).");
+        var exception = new DomainException(HttpStatusCode.Conflict, "Someone else changed this record.", inner);
+
+        var problemDetails = exception.ToProblemDetails();
+
+        problemDetails.Status.Should().Be(409);
+        problemDetails.Title.Should().Be("Conflict");
+        problemDetails.Detail.Should().Be("Someone else changed this record.");
+    }
+
+    [Test]
+    public void ToProblemDetailsWithoutStatusCodeUsesInnermostMessageAsDetail()
+    {
+        var inner = new InvalidOperationException("Root cause");
+        var exception = new InvalidOperationException("Wrapper", inner);
+
+        var problemDetails = exception.ToProblemDetails();
+
+        problemDetails.Status.Should().Be(500);
+        problemDetails.Detail.Should().Be("Root cause");
+    }
+
+    [Test]
     public void ToProblemDetailsWithDataStatusCodeUsesStatusCode()
     {
         var exception = new KeyNotFoundException("Item not found")

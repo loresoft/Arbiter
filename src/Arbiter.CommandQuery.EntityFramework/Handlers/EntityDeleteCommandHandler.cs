@@ -114,8 +114,7 @@ public class EntityDeleteCommandHandler<TContext, TEntity, TKey, TReadModel>
             // when history is tracked, need to update the entity with update metadata before deleting
             if (entity is ITrackHistory and ITrackUpdated)
             {
-                await DataContext
-                    .SaveChangesAsync(cancellationToken)
+                await SaveChanges(cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -123,8 +122,7 @@ public class EntityDeleteCommandHandler<TContext, TEntity, TKey, TReadModel>
             dbSet.Remove(entity);
         }
 
-        await DataContext
-            .SaveChangesAsync(cancellationToken)
+        await SaveChanges(cancellationToken)
             .ConfigureAwait(false);
 
         // convert deleted entity to read model

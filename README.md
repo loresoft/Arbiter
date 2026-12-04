@@ -949,7 +949,7 @@ Upgrade checklist:
 3. Deploy the Blazor WebAssembly client and the dispatcher server together. The MessagePack wire format changed, see [MessagePack wire format](#messagepack-wire-format).
 4. Drain Service Bus queues that carry MessagePack message bodies before v7 consumers start.
 5. Update namespaces and replace removed APIs, see [Namespace and package moves](#namespace-and-package-moves) and [Removed APIs](#removed-apis).
-6. Review [Behavior changes](#behavior-changes), in particular the diagnostics authorization default.
+6. Review [Behavior changes](#behavior-changes), in particular the diagnostics authorization default and Entity Framework optimistic concurrency.
 
 #### Target frameworks
 
@@ -1081,7 +1081,9 @@ JSON Patch support is removed from every package:
 - **health-check route.** Mapped only when both `AddEndpointRoutes` and `AddDiagnosticRoutes` are called.
 - **Environment name.** `EnvironmentOptions.EnvironmentName` defaults to `IHostEnvironment.EnvironmentName` when a host environment is registered. A value set in configuration or code still wins.
 - **User name claim.** `GetUserName` reads `preferred_username`, `upn`, `ClaimTypes.Upn`, `unique_name`, `ClaimTypes.Name`, then `sub`. v6 read `preferred_username`, `ClaimTypes.Name`, then `sub`. Values such as `CreatedBy` and `UpdatedBy` can change for identity providers that send a `upn` or `unique_name` claim.
+- **Entity Framework optimistic concurrency.** `EntityUpdateCommandHandler` now checks the update model's `RowVersion` against the stored row, when the model implements `ITrackConcurrency` and the entity has a `long RowVersion` property configured as a concurrency token. If the row was changed or deleted after the caller loaded it, the update fails with a `DomainException` with status code 409 (Conflict), and the endpoints and the dispatcher return 409. v6 ignored the caller's `RowVersion` and overwrote the newer change. Send the `RowVersion` of the latest read model, such as the one returned by the previous save; a `RowVersion` of `0` skips the check. The Entity Framework command handlers throw this `DomainException` in place of `DbUpdateConcurrencyException`, which becomes its inner exception, so code that catches `DbUpdateConcurrencyException` must catch `DomainException` instead.
 - **Problem details.** The `exception` stack trace is included only in the Development environment by default. Change it with `ProblemDetailsExceptionOptions.IncludeExceptionDetails`.
+- **Problem details from the dispatcher.** For an exception that sets a status code, such as `DomainException`, the dispatcher endpoint returns the exception's own message as `detail`. v6 returned the message of its innermost exception. The title for status code 409 is `Conflict`.
 - **FilterOperators.NotIn.** Fixed. In v6 a `NotIn` filter threw a `ParseException`.
 - **Types in MessagePack `object` members.** A value in an `object`, interface or abstract member carries its type name, and the receiver creates that type. v7 creates only these types: primitives, `string`, `decimal`, `Guid`, date and time types, enums, arrays and framework collections of allowed types, types annotated with `[MessagePackObject]`, and types declared in an assembly that references Arbiter.CommandQuery. Any other type fails with `MessagePackSerializationException: Deserialization of type '...' is not allowed`, and the dispatcher endpoint returns 400. v6 created any type named in the payload. To allow more types, such as a third party type in filter values:
 
