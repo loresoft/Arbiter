@@ -16,6 +16,10 @@ namespace Arbiter.OpenTelemetry.Server;
 /// </summary>
 public static class HostApplicationBuilderExtensions
 {
+    // matches every Arbiter activity source and meter, such as Arbiter.Mediation, Arbiter.Dispatcher and Arbiter.Messaging.*,
+    // so instrumentation added by new packages is collected without updating this list
+    private const string ArbiterInstrumentationName = "Arbiter.*";
+
     /// <summary>
     /// Adds and configures OpenTelemetry services including logging, metrics, and tracing.
     /// </summary>
@@ -33,8 +37,9 @@ public static class HostApplicationBuilderExtensions
     /// <item>OpenTelemetry logging with formatted messages and scopes</item>
     /// <item>Application metadata (name, optional version, environment)</item>
     /// <item>Resource attributes for service identification</item>
-    /// <item>Metrics for ASP.NET Core, HTTP, runtime, and SQL Client instrumentation</item>
-    /// <item>Tracing for ASP.NET Core, HTTP, and SQL Client instrumentation, with optional request path filtering</item>
+    /// <item>Metrics for ASP.NET Core, HTTP, runtime, SQL Client, and all <c>Arbiter.*</c> meters</item>
+    /// <item>Tracing for ASP.NET Core, HTTP, SQL Client, and all <c>Arbiter.*</c> activity sources, with optional request path filtering</item>
+    /// <item><see cref="FailedActivityProcessor" /> to export failed and force-recorded activities the sampler did not sample</item>
     /// <item>OTLP exporter if OTEL_EXPORTER_OTLP_ENDPOINT is configured</item>
     /// </list>
     /// </remarks>
@@ -97,7 +102,7 @@ public static class HostApplicationBuilderExtensions
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
                     .AddSqlClientInstrumentation()
-                    .AddMeter("Arbiter.Mediation");
+                    .AddMeter(ArbiterInstrumentationName);
 
                 // allow for additional custom configuration of metrics
                 configureMetrics?.Invoke(metrics);
@@ -108,12 +113,10 @@ public static class HostApplicationBuilderExtensions
                     .AddAspNetCoreInstrumentation(options => options.Filter = context => ShouldTraceRequest(context, filteredSegments))
                     .AddHttpClientInstrumentation()
                     .AddSqlClientInstrumentation()
-                    .AddSource(
-                        "Arbiter.Mediation",
-                        "Arbiter.Dispatcher",
-                        "Arbiter.Messaging.ServiceBus",
-                        "Arbiter.Messaging.WebPubSub"
-                    );
+                    .AddSource(ArbiterInstrumentationName);
+
+                // added before custom configuration and exporters, as it must run before the exporter
+                tracing.AddProcessor<FailedActivityProcessor>();
 
                 // allow for additional custom configuration of tracing
                 configureTracing?.Invoke(tracing);

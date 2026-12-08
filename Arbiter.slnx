@@ -59,6 +59,7 @@
     <Project Path="test/Arbiter.Messaging.ServiceBus.Tests/Arbiter.Messaging.ServiceBus.Tests.csproj" Id="65e5b4e8-9c88-41ee-9487-80c378a18133" />
     <Project Path="test/Arbiter.Messaging.WebPubSub.Tests/Arbiter.Messaging.WebPubSub.Tests.csproj" Id="bf112dae-e250-4124-8d87-52e90bb446d8" />
     <Project Path="test/Arbiter.OpenTelemetry.Monitor.Tests/Arbiter.OpenTelemetry.Monitor.Tests.csproj" />
+    <Project Path="test/Arbiter.OpenTelemetry.Server.Tests/Arbiter.OpenTelemetry.Server.Tests.csproj" />
     <Project Path="test/Arbiter.Queue.Tests/Arbiter.Queue.Tests.csproj" />
     <Project Path="test/Arbiter.Server.Tests/Arbiter.Server.Tests.csproj" />
     <Project Path="test/Arbiter.Services.Tests/Arbiter.Services.Tests.csproj" Id="f3d73b4c-09de-4369-b45a-eba1aac348ed" />

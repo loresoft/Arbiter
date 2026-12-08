@@ -1,6 +1,6 @@
 ---
 name: arbiter-opentelemetry
-description: Use when wiring OpenTelemetry tracing/metrics for Arbiter — adding the mediator ActivitySource and Meter (MediatorTelemetry.SourceName / MediatorTelemetry.MeterName), calling Arbiter.OpenTelemetry.Server.AddOpenTelemetry on a HostApplicationBuilder, or exposing log queries via Arbiter.OpenTelemetry.Monitor.AddLogQuery.
+description: Use when wiring OpenTelemetry tracing/metrics for Arbiter — adding the mediator ActivitySource and Meter (MediatorTelemetry.SourceName / MediatorTelemetry.MeterName), calling Arbiter.OpenTelemetry.Server.AddOpenTelemetry on a HostApplicationBuilder, always exporting failed or force-recorded activities with FailedActivityProcessor / ForceRecord, or exposing log queries via Arbiter.OpenTelemetry.Monitor.AddLogQuery.
 ---
 
 # Arbiter OpenTelemetry
@@ -64,7 +64,32 @@ builder.AddOpenTelemetry(
 ```
 
 The extension auto-adds the mediator source/meter, Service Bus and Web PubSub sources, ASP.NET Core instrumentation,
-and an exporter when `OTEL_EXPORTER_OTLP_ENDPOINT` is configured.
+`FailedActivityProcessor`, and an exporter when `OTEL_EXPORTER_OTLP_ENDPOINT` is configured.
+
+## Always export failed activities
+
+With a sampler that records the activities it does not sample, such as the Azure Monitor sampler,
+`FailedActivityProcessor` exports failed activities even when they were not sampled. An activity is failed when its
+status is `Error`, or it is a server activity with an HTTP status code of 400 or greater, other than 404.
+`AddOpenTelemetry` registers it before any exporter, so no extra configuration is needed. With manual wiring, add it
+before the exporter:
+
+```csharp
+using Arbiter.OpenTelemetry.Server;
+
+services.AddOpenTelemetry()
+    .WithTracing(t => t
+        .AddProcessor<FailedActivityProcessor>()
+        .AddOtlpExporter());
+```
+
+Force an activity to be exported for a condition that is not a failure with `ForceRecord`, which sets the
+`force_record` tag. Call it before the activity ends; only that activity is promoted, not its parent or children.
+
+```csharp
+if (needsInvestigation)
+    Activity.Current.ForceRecord();
+```
 
 ## Log query API
 
@@ -84,6 +109,7 @@ Then send the log queries through `IMediator` / `IDispatcher` just like any othe
 ## Notes
 
 - Don't add `MediatorTelemetry.SourceName` twice — the server extension already wires it.
+- Don't add `FailedActivityProcessor` in `configureTracing` — the server extension already wires it.
 - If you only need metrics or only traces, pass `null` to the unused configurator delegate.
 
 ## Reference
