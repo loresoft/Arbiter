@@ -344,7 +344,7 @@ The value can also be set with the root level `ApplicationVersion` configuration
 
 ### Showing the update to the user
 
-Add the `ApplicationUpdateAlert` component from `Arbiter.Components` to the main layout. It renders nothing until the monitor detects a mismatch, then shows an alert with a button that reloads the page. See [Application update alert](../components/services.md#application-update-alert).
+Add the `ApplicationUpdateAlert` component from `Arbiter.Components` to the application bar of the layout. It renders nothing until the monitor detects a mismatch, then shows a small pill button that reloads the page when clicked. See [Application update alert](../components/services.md#application-update-alert).
 
 ```razor
 <ApplicationUpdateAlert />

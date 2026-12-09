@@ -123,21 +123,42 @@ Custom base components can also extend `PrincipalComponentBase` to share behavio
 
 ## Application update alert
 
-A Blazor WebAssembly client keeps running the version it was loaded with until the browser is refreshed. `ApplicationUpdateAlert` asks the user to refresh when a new version of the application has been deployed. It renders nothing until the `ApplicationVersionMonitor` registered by the dispatcher detects that the server returned a different version, then renders an alert with a button that reloads the page. The monitor only receives server versions when the WebAssembly dispatcher opts in with `AddApplicationVersionHandler()`; without it the alert never shows. See [Detecting a new deployment](../dispatcher/client.md#detecting-a-new-deployment) for how to opt in and how the versions are compared.
+A Blazor WebAssembly client keeps running the version it was loaded with until the browser is refreshed. `ApplicationUpdateAlert` asks the user to refresh when a new version of the application has been deployed. It renders nothing until the `ApplicationVersionMonitor` registered by the dispatcher detects that the server returned a different version, then renders a small pill button with an up arrow icon and a message that reloads the page when clicked. The monitor only receives server versions when the WebAssembly dispatcher opts in with `AddApplicationVersionHandler()`; without it the pill never shows. See [Detecting a new deployment](../dispatcher/client.md#detecting-a-new-deployment) for how to opt in and how the versions are compared.
 
-Place it in the main layout:
+The pill is an inline element sized to fit in an application bar. Place it in the navigation bar of the layout, outside any section that collapses on small screens:
 
 ```razor
-<ApplicationBar />
+<nav class="navbar">
+    <a class="navbar-brand" href="/">Tracker</a>
 
-<ApplicationUpdateAlert />
+    <ApplicationUpdateAlert />
 
-<main role="main">
-    @Body
-</main>
+    <!-- navigation menu -->
+</nav>
 ```
 
-The default markup uses Bootstrap alert and button classes. Set `Message` and `RefreshText` to change the text, and the `class` attribute to replace the alert classes. To render your own markup, provide a template; the context exposes `ClientVersion`, `ServerVersion`, and a `Refresh` action:
+The pill is styled by the component's scoped stylesheet, which Blazor includes in the `{APP}.styles.css` bundle of the application, so it does not need Bootstrap or another CSS framework. Its default colors match the Bootstrap warning alert. Change the colors with CSS custom properties set on the pill or any ancestor:
+
+```css
+:root {
+    --arbiter-update-pill-color: #1e3a8a;
+    --arbiter-update-pill-background: #eff6ff;
+    --arbiter-update-pill-border: #93c5fd;
+    --arbiter-update-pill-accent: #1d4ed8;
+    --arbiter-update-pill-hover-background: #dbeafe;
+    --arbiter-update-pill-active-background: #bfdbfe;
+}
+```
+
+The accent color is used for the up arrow icon and the keyboard focus outline.
+
+Set `Message` to change the text after the icon, and `Title` to change the tooltip shown when hovering over the pill. Set `Message` to `null` or an empty string to show only the icon; the `Title` then labels the button for screen readers:
+
+```razor
+<ApplicationUpdateAlert Message="" />
+```
+
+A `class` attribute is added to the default `arbiter-update-pill` class, and other attributes are applied to the pill button. To render your own markup, provide a template; the context exposes `ClientVersion`, `ServerVersion`, and a `Refresh` action:
 
 ```razor
 <ApplicationUpdateAlert Context="update">
@@ -151,7 +172,7 @@ The default markup uses Bootstrap alert and button classes. Set `Message` and `R
 Some behaviors to be aware of:
 
 - The page is never reloaded automatically, so the user can save their work first. A forced reload does not run the unsaved changes check of edit pages.
-- The alert is only rendered when the component runs in the browser. In Interactive Server rendering a refresh does not change the code that runs.
+- The pill is only rendered when the component runs in the browser. In Interactive Server rendering a refresh does not change the code that runs.
 - The component must be rendered interactively with WebAssembly to update, for example in the layout of an application with global WebAssembly or Auto interactivity. A component rendered statically on the server does not update.
 
 ## Next steps

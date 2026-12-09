@@ -1,36 +1,38 @@
+using System.Globalization;
+
 using Arbiter.Dispatcher.Client;
 
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Rendering;
-using Microsoft.AspNetCore.Components.Web;
 
 namespace Arbiter.Components;
 
 /// <summary>
-/// Displays an alert asking the user to refresh the browser when a new version of the application has been deployed.
+/// Displays a small pill button asking the user to refresh the browser when a new version of the application has been deployed.
 /// </summary>
 /// <remarks>
 /// <para>
 /// A Blazor WebAssembly client keeps running the version it was loaded with until the browser is refreshed. The component
 /// renders nothing until <see cref="ApplicationVersionMonitor"/> detects that the server runs a different version, then
-/// renders an alert with a button that reloads the page. The page is never reloaded automatically, so the user can save
-/// their work first.
+/// renders a pill button with an up arrow icon and a message that reloads the page when clicked. The page is never reloaded
+/// automatically, so the user can save their work first.
 /// </para>
 /// <para>
-/// The alert is only rendered when the component runs in the browser. In Interactive Server rendering a refresh would not
+/// The pill is only rendered when the component runs in the browser. In Interactive Server rendering a refresh would not
 /// change the code that runs, and the reconnect UI already handles the lost circuit after a deployment.
 /// </para>
 /// <para>
-/// Place the component where it is rendered interactively with WebAssembly, such as the main layout of an application
+/// Place the component where it is rendered interactively with WebAssembly, such as the application bar of an application
 /// with global WebAssembly or Auto interactivity. A component rendered statically on the server does not update.
 /// </para>
 /// <para>
-/// The default markup uses Bootstrap alert and button classes. Set the <c>class</c> attribute to replace the alert
-/// classes, or provide <see cref="ChildContent"/> to render custom markup.
+/// The default pill is styled by the component's scoped stylesheet and does not need a CSS framework. Its default colors match
+/// the Bootstrap warning alert. Its colors can be
+/// changed with the <c>--arbiter-update-pill-*</c> CSS custom properties. Set the <c>class</c> attribute to add classes to the
+/// pill, or provide <see cref="ChildContent"/> to render custom markup.
 /// </para>
 /// </remarks>
 /// <example>
-/// <para>Render the default alert in the main layout:</para>
+/// <para>Render the default pill in the application bar:</para>
 /// <code language="razor">
 /// &lt;ApplicationUpdateAlert /&gt;
 /// </code>
@@ -44,8 +46,11 @@ namespace Arbiter.Components;
 /// &lt;/ApplicationUpdateAlert&gt;
 /// </code>
 /// </example>
-public class ApplicationUpdateAlert : ComponentBase, IDisposable
+public partial class ApplicationUpdateAlert : ComponentBase, IDisposable
 {
+    private const string DefaultClass = "arbiter-update-pill";
+    private const string IconOnlyClass = "arbiter-update-pill-icon-only";
+
     private bool _subscribed;
 
     /// <summary>
@@ -61,26 +66,33 @@ public class ApplicationUpdateAlert : ComponentBase, IDisposable
     public required NavigationManager Navigation { get; set; }
 
     /// <summary>
-    /// Gets or sets the template rendered in place of the default alert when a new version is available.
+    /// Gets or sets the template rendered in place of the default pill when a new version is available.
     /// </summary>
     [Parameter]
     public RenderFragment<ApplicationUpdateContext>? ChildContent { get; set; }
 
     /// <summary>
-    /// Gets or sets the message displayed by the default alert.
+    /// Gets or sets the message displayed by the default pill button after the icon.
     /// </summary>
+    /// <remarks>
+    /// When the message is <see langword="null"/> or white space, only the icon is displayed and <see cref="Title"/> is used
+    /// as the accessible label of the button.
+    /// </remarks>
     [Parameter]
-    public string Message { get; set; } = "A new version is available.";
+    public string? Message { get; set; } = "Update Available";
 
     /// <summary>
-    /// Gets or sets the text of the refresh button displayed by the default alert.
+    /// Gets or sets the tooltip displayed when hovering over the default pill button.
     /// </summary>
     [Parameter]
-    public string RefreshText { get; set; } = "Refresh";
+    public string Title { get; set; } = "A new version of the application is available. Refresh the page to update.";
 
     /// <summary>
-    /// Gets or sets additional attributes applied to the element of the default alert.
+    /// Gets or sets additional attributes applied to the default pill button.
     /// </summary>
+    /// <remarks>
+    /// A <c>class</c> attribute is added to the default <c>arbiter-update-pill</c> class instead of replacing it.
+    /// </remarks>
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
@@ -101,38 +113,26 @@ public class ApplicationUpdateAlert : ComponentBase, IDisposable
         _subscribed = true;
     }
 
-    /// <inheritdoc />
-    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    private bool IsVisible => CanRefresh && VersionMonitor.IsMismatch;
+
+    private bool HasMessage => !string.IsNullOrWhiteSpace(Message);
+
+    private string CssClass
     {
-        if (!CanRefresh || !VersionMonitor.IsMismatch)
-            return;
-
-        if (ChildContent is not null)
+        get
         {
-            var context = new ApplicationUpdateContext(VersionMonitor.ClientVersion, VersionMonitor.ServerVersion, Refresh);
-            builder.AddContent(0, ChildContent(context));
-            return;
+            var defaultClass = HasMessage ? DefaultClass : $"{DefaultClass} {IconOnlyClass}";
+
+            if (AdditionalAttributes?.TryGetValue("class", out var value) != true)
+                return defaultClass;
+
+            var additional = Convert.ToString(value, CultureInfo.InvariantCulture);
+            return string.IsNullOrWhiteSpace(additional) ? defaultClass : $"{defaultClass} {additional}";
         }
-
-        builder.OpenElement(1, "div");
-        builder.AddAttribute(2, "class", "alert alert-warning d-flex align-items-center");
-        builder.AddAttribute(3, "role", "alert");
-        builder.AddMultipleAttributes(4, AdditionalAttributes);
-
-        builder.OpenElement(5, "span");
-        builder.AddAttribute(6, "class", "me-2");
-        builder.AddContent(7, Message);
-        builder.CloseElement();
-
-        builder.OpenElement(8, "button");
-        builder.AddAttribute(9, "type", "button");
-        builder.AddAttribute(10, "class", "btn btn-sm btn-warning");
-        builder.AddAttribute(11, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, Refresh));
-        builder.AddContent(12, RefreshText);
-        builder.CloseElement();
-
-        builder.CloseElement();
     }
+
+    private ApplicationUpdateContext CreateContext()
+        => new(VersionMonitor.ClientVersion, VersionMonitor.ServerVersion, Refresh);
 
     /// <summary>
     /// Releases the subscription to <see cref="ApplicationVersionMonitor.MismatchDetected"/>.

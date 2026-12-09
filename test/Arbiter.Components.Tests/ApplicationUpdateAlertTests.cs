@@ -24,19 +24,45 @@ public class ApplicationUpdateAlertTests
     }
 
     [Test]
-    public async Task RendersAlertWhenServerVersionDiffers()
+    public async Task RendersPillWhenServerVersionDiffers()
     {
         using var context = CreateContext(out var monitor);
         monitor.ReportServerVersion("1.1.0");
 
         var cut = context.Render<BrowserApplicationUpdateAlert>();
 
-        await Assert.That(cut.Find("[role=alert]").TextContent).Contains("A new version is available.");
-        await Assert.That(cut.Find("button").TextContent).IsEqualTo("Refresh");
+        var pill = cut.Find("button");
+        await Assert.That(pill.ClassName).IsEqualTo("arbiter-update-pill");
+        await Assert.That(pill.GetAttribute("type")).IsEqualTo("button");
+        await Assert.That(pill.GetAttribute("title")).IsEqualTo("A new version of the application is available. Refresh the page to update.");
+        await Assert.That(pill.FirstElementChild!.LocalName).IsEqualTo("svg");
+        await Assert.That(pill.TextContent.Trim()).IsEqualTo("Update Available");
+        await Assert.That(pill.HasAttribute("aria-label")).IsFalse();
     }
 
     [Test]
-    public async Task RendersAlertWhenMismatchIsDetectedAfterRender()
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("  ")]
+    public async Task RendersIconOnlyWhenMessageIsEmpty(string? message)
+    {
+        using var context = CreateContext(out var monitor);
+        monitor.ReportServerVersion("1.1.0");
+
+        var cut = context.Render<BrowserApplicationUpdateAlert>(p => p
+            .Add(x => x.Message, message)
+            .Add(x => x.Title, "Version 1.1.0 is ready"));
+
+        var pill = cut.Find("button");
+        await Assert.That(pill.ClassName).IsEqualTo("arbiter-update-pill arbiter-update-pill-icon-only");
+        await Assert.That(pill.GetAttribute("aria-label")).IsEqualTo("Version 1.1.0 is ready");
+        await Assert.That(pill.QuerySelector(".arbiter-update-pill-message")).IsNull();
+        await Assert.That(pill.QuerySelector("svg")).IsNotNull();
+        await Assert.That(pill.TextContent.Trim()).IsEmpty();
+    }
+
+    [Test]
+    public async Task RendersPillWhenMismatchIsDetectedAfterRender()
     {
         using var context = CreateContext(out var monitor);
 
@@ -45,7 +71,7 @@ public class ApplicationUpdateAlertTests
 
         monitor.ReportServerVersion("1.1.0");
 
-        cut.WaitForAssertion(() => cut.Find("[role=alert]"));
+        cut.WaitForAssertion(() => cut.Find("button.arbiter-update-pill"));
     }
 
     [Test]
@@ -61,18 +87,22 @@ public class ApplicationUpdateAlertTests
     }
 
     [Test]
-    public async Task ClassAttributeReplacesDefaultClasses()
+    public async Task ClassAttributeIsAddedToDefaultClass()
     {
         using var context = CreateContext(out var monitor);
         monitor.ReportServerVersion("1.1.0");
 
         var cut = context.Render<BrowserApplicationUpdateAlert>(p => p
             .Add(x => x.Message, "Update ready")
-            .AddUnmatched("class", "update-banner"));
+            .Add(x => x.Title, "Version 1.1.0 is ready")
+            .AddUnmatched("class", "update-banner")
+            .AddUnmatched("id", "update"));
 
-        var alert = cut.Find("[role=alert]");
-        await Assert.That(alert.ClassName).IsEqualTo("update-banner");
-        await Assert.That(alert.TextContent).Contains("Update ready");
+        var pill = cut.Find("button");
+        await Assert.That(pill.ClassName).IsEqualTo("arbiter-update-pill update-banner");
+        await Assert.That(pill.Id).IsEqualTo("update");
+        await Assert.That(pill.GetAttribute("title")).IsEqualTo("Version 1.1.0 is ready");
+        await Assert.That(pill.TextContent).Contains("Update ready");
     }
 
     [Test]
