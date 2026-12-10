@@ -95,5 +95,7 @@ public static class CacheTagger
         public const string List = nameof(List);
         /// <summary>The cache key bucket for an entity alternate key</summary>
         public const string Key = nameof(Key);
+        /// <summary>The cache key bucket for the version history of an entity</summary>
+        public const string History = nameof(History);
     }
 }

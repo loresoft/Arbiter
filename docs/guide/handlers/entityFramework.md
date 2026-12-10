@@ -16,6 +16,7 @@ This package provides pre-built handlers that implement the standard entity oper
 - **`EntityIdentifierQueryHandler`** - Retrieve a single entity by its identifier
 - **`EntityIdentifiersQueryHandler`** - Retrieve multiple entities by their identifiers  
 - **`EntityPagedQueryHandler`** - Retrieve entities with pagination, filtering, and sorting
+- **`EntityHistoryQueryHandler`** - Page through every version of an entity in a SQL Server temporal table ([History Query](../queries/history.md))
 
 ### Command Handlers
 
@@ -86,6 +87,9 @@ services.AddEntityCommands<TrackerContext, Product, int, ProductReadModel, Produ
 services.AddEntityCreateCommand<TrackerContext, Product, int, ProductReadModel, ProductCreateModel>();
 services.AddEntityUpdateCommand<TrackerContext, Product, int, ProductReadModel, ProductUpdateModel>();
 services.AddEntityDeleteCommand<TrackerContext, Product, int, ProductReadModel>();
+
+// Register the history query for a SQL Server temporal table (entity implements ITrackHistory)
+services.AddEntityHistoryQuery<TrackerContext, Product, int, ProductReadModel>();
 ```
 
 ## Entity Requirements

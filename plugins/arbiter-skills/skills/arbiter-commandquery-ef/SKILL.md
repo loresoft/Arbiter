@@ -71,6 +71,9 @@ services.AddEntityIdentifierQuery <int, ProductReadModel, MyHandler>();
 services.AddEntityIdentifiersQuery<int, ProductReadModel, MyHandler>();
 services.AddEntityPagedQuery      <ProductReadModel,      MyHandler>();
 
+// Temporal history (SQL Server system-versioned table; entity implements ITrackHistory)
+services.AddEntityHistoryQuery<TrackerContext, Product, int, ProductReadModel>();
+
 // Commands (DbContext-backed)
 services.AddEntityCreateCommand<TrackerContext, Product, int, ProductReadModel, ProductCreateModel>();
 services.AddEntityUpdateCommand<TrackerContext, Product, int, ProductReadModel, ProductUpdateModel>();

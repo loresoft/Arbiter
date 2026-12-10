@@ -268,6 +268,32 @@ public static class CommandQueryExtensions
     }
 
     /// <summary>
+    /// Adds the entity history query behaviors to the service collection.
+    /// </summary>
+    /// <typeparam name="TKey">The key type for the entity model.</typeparam>
+    /// <typeparam name="TReadModel">The type of the read model.</typeparam>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
+    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
+    /// <remarks>
+    /// If <typeparamref name="TReadModel"/> implements <see cref="IHaveTenant{TKey}"/>, a tenant-based filtering behavior is added
+    /// for <see cref="EntityHistoryQuery{TKey, TReadModel}"/>. Soft delete filtering is intentionally not applied so the history
+    /// includes the version where the entity was marked deleted.
+    /// </remarks>
+    public static IServiceCollection AddEntityHistoryQueryBehaviors<TKey, TReadModel>(this IServiceCollection services)
+        where TReadModel : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        bool supportsTenant = typeof(TReadModel).Implements<IHaveTenant<TKey>>();
+        if (supportsTenant)
+        {
+            services.AddTransient<IPipelineBehavior<EntityHistoryQuery<TKey, TReadModel>, EntityPagedResult<TReadModel>>, TenantHistoryQueryBehavior<TKey, TReadModel>>();
+        }
+
+        return services;
+    }
+
+    /// <summary>
     /// Adds the entity create behaviors to the service collection.
     /// </summary>
     /// <typeparam name="TKey">The key type for the entity model.</typeparam>

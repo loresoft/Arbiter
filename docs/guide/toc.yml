@@ -27,6 +27,8 @@ items:
         href: queries/identifiers.md
       - name: Paged Query
         href: queries/paged.md
+      - name: History Query
+        href: queries/history.md
       - name: Query Filters
         href: queries/filters.md
       - name: Result Caching

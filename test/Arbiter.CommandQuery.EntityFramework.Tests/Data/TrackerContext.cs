@@ -34,9 +34,12 @@ public partial class TrackerContext : DbContext
 
     public virtual DbSet<Arbiter.CommandQuery.EntityFramework.Tests.Data.Entities.Event> Events { get; set; } = null!;
 
+    public virtual DbSet<Arbiter.CommandQuery.EntityFramework.Tests.Data.Entities.Product> Products { get; set; } = null!;
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new Arbiter.CommandQuery.EntityFramework.Tests.Data.Mapping.EventMap());
+        modelBuilder.ApplyConfiguration(new Arbiter.CommandQuery.EntityFramework.Tests.Data.Mapping.ProductMap());
 
         #region Generated Configuration
         modelBuilder.ApplyConfiguration(new Arbiter.CommandQuery.EntityFramework.Tests.Data.Mapping.AuditMap());
