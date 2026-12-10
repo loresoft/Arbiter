@@ -55,6 +55,10 @@ public static class DispatcherServiceExtensions
     /// </summary>
     /// <param name="endpoints">The endpoint route builder to configure.</param>
     /// <returns>An endpoint convention builder that can be used to further customize the endpoint.</returns>
+    /// <remarks>
+    /// The authorization configured on the returned builder, such as <c>RequireAuthorization()</c>, applies to every request
+    /// type except request types annotated with <c>[AllowAnonymous]</c>.
+    /// </remarks>
     public static IEndpointConventionBuilder MapDispatcherService(this IEndpointRouteBuilder endpoints)
     {
         // Resolve the DispatcherEndpoint from the service provider

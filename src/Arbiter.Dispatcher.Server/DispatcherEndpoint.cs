@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net.Mime;
 using System.Security.Claims;
 using System.Text.Json;
@@ -12,6 +13,7 @@ using Arbiter.Mediation;
 
 using MessagePack;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -31,6 +33,7 @@ public partial class DispatcherEndpoint
 {
     private readonly ILogger<DispatcherEndpoint> _logger;
     private readonly string? _serverVersion;
+    private readonly DispatcherAuthorization _authorization = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DispatcherEndpoint"/> class.
@@ -64,10 +67,18 @@ public partial class DispatcherEndpoint
     /// </summary>
     /// <param name="endpoints">The endpoint route builder to add the route to.</param>
     /// <returns>An <see cref="IEndpointConventionBuilder"/> that can be used to further customize the endpoint.</returns>
+    /// <remarks>
+    /// The endpoint authorizes each request by its request type, so the authorization middleware only authenticates the
+    /// user. The authorization configured on the route, such as <c>RequireAuthorization()</c>, applies to every request type
+    /// except types annotated with an <see cref="IAllowAnonymous"/> attribute, such as <see cref="AllowAnonymousAttribute"/>.
+    /// Request types annotated with an <see cref="IAuthorizeData"/> attribute, such as <see cref="AuthorizeAttribute"/>, add
+    /// their requirements to the route authorization.
+    /// </remarks>
     public IEndpointConventionBuilder AddRoute(IEndpointRouteBuilder endpoints)
     {
         return endpoints
             .MapPost(DispatcherConstants.DispatcherEndpoint, Send)
+            .WithMetadata(DispatcherAuthorization.RouteMetadata)
             .WithTags("Dispatcher")
             .WithName("Send")
             .WithSummary("Send Mediator command")
@@ -127,11 +138,28 @@ public partial class DispatcherEndpoint
         {
             // Resolve the request type
             var requestType = ReadTypeHeader(httpRequest, out var message);
+
+            // Add request type information to telemetry, a denied request is traced with its type
+            activity?.SetTag(DispatcherTelemetry.RequestTypeTag, requestType?.FullName);
+
+            // Authorize before the body is read, an unresolved type gets the route authorization
+            if (!await _authorization.AuthorizeAsync(httpContext, requestType).ConfigureAwait(false))
+            {
+                LogRequestNotAuthorized(_logger, requestType?.FullName);
+
+                // error.type is the status code, such as 401, 403 or the redirect of cookie authentication
+                activity?.SetStatus(ActivityStatusCode.Error, "Not authorized");
+                activity?.SetTag("error.type", httpContext.Response.StatusCode.ToString(CultureInfo.InvariantCulture));
+
+                return NotAuthorized(httpContext.Response, isJson);
+            }
+
+            // authorization can authenticate more schemes, which replaces the user
+            user = httpContext.User;
+            using var authorizedScope = TrackAuthorizedUser(activity, userName, user);
+
             if (requestType is null)
                 return BadRequest(message, isJson);
-
-            // Add request type information to telemetry
-            activity?.SetTag(DispatcherTelemetry.RequestTypeTag, requestType.FullName);
 
             var request = (isJson)
                 ? await ReadJsonBody(httpContext, requestType, cancellationToken).ConfigureAwait(false)
@@ -181,6 +209,28 @@ public partial class DispatcherEndpoint
         }
     }
 
+
+    /// <summary>
+    /// Updates the telemetry and logging user name when authorization authenticated a different user.
+    /// </summary>
+    /// <param name="activity">The receive activity, or <see langword="null"/> when the request is not traced.</param>
+    /// <param name="userName">The user name authenticated by the authentication middleware.</param>
+    /// <param name="user">The user after the request is authorized.</param>
+    /// <returns>A logging scope with the authorized user name; or <see langword="null"/> when the user name did not change.</returns>
+    /// <remarks>
+    /// An authorization policy of the request type, such as <c>[Authorize(AuthenticationSchemes = "...")]</c>, can
+    /// authenticate a scheme that the authentication middleware did not.
+    /// </remarks>
+    private IDisposable? TrackAuthorizedUser(Activity? activity, string? userName, ClaimsPrincipal user)
+    {
+        var authorizedName = user.Identity?.Name;
+        if (string.Equals(authorizedName, userName, StringComparison.Ordinal))
+            return null;
+
+        activity?.SetTag(DispatcherTelemetry.UserNameTag, authorizedName);
+
+        return _logger.BeginScope("Dispatch authorized: {UserName}", authorizedName);
+    }
 
     /// <summary>
     /// Reads and validates the request type header from the HTTP request.
@@ -315,6 +365,43 @@ public partial class DispatcherEndpoint
     }
 
     /// <summary>
+    /// Creates the response for a request that failed authorization.
+    /// </summary>
+    /// <param name="response">The HTTP response, with the status code set by the authorization result handler.</param>
+    /// <param name="isJson">If <c>true</c>, returns JSON format; otherwise, returns MessagePack format.</param>
+    /// <returns>
+    /// A problem details result for an unauthorized (401) or forbidden (403) status with an empty body; otherwise, an empty
+    /// result that keeps the response of the result handler, such as a redirect to a login page.
+    /// </returns>
+    private static IResult NotAuthorized(HttpResponse response, bool isJson = false)
+    {
+        // the result handler or authentication handler already wrote a response
+        if (response.HasStarted || response.ContentType is not null || response.ContentLength > 0)
+            return Results.Empty;
+
+        var (title, detail) = response.StatusCode switch
+        {
+            StatusCodes.Status401Unauthorized => ("Unauthorized", "Authentication is required to send the request."),
+            StatusCodes.Status403Forbidden => ("Forbidden", "The user is not authorized to send the request."),
+            _ => (null, null),
+        };
+
+        if (title is null)
+            return Results.Empty;
+
+        var problemDetails = new ProblemDetails
+        {
+            Status = response.StatusCode,
+            Title = title,
+            Detail = detail,
+        };
+
+        return isJson
+            ? TypedResults.Json<ProblemDetails>(problemDetails, contentType: MediaTypeNames.Application.ProblemJson, statusCode: problemDetails.Status)
+            : new MessagePackResult(problemDetails, statusCode: problemDetails.Status);
+    }
+
+    /// <summary>
     /// Creates a problem details response from an exception.
     /// </summary>
     /// <param name="exception">The exception to convert to problem details.</param>
@@ -346,6 +433,9 @@ public partial class DispatcherEndpoint
 
     [LoggerMessage(LogLevel.Warning, "The application version is not sent in the {header} header, it must be at most 128 printable ASCII characters")]
     private static partial void LogInvalidServerVersion(ILogger logger, string header);
+
+    [LoggerMessage(LogLevel.Information, "Dispatch request not authorized: {requestType}")]
+    private static partial void LogRequestNotAuthorized(ILogger logger, string? requestType);
 
     [LoggerMessage(LogLevel.Error, "Error {methodName}: {errorMessage}")]
     private static partial void LogError(ILogger logger, Exception exception, string methodName, string errorMessage);

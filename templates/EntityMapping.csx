@@ -63,7 +63,7 @@ public string WriteCode()
     CodeBuilder.AppendLine("using System.Linq.Expressions;");
     CodeBuilder.AppendLine();
     CodeBuilder.AppendLine("using Arbiter.CommandQuery.Definitions;");
-    CodeBuilder.AppendLine("using Arbiter.CommandQuery.Mapping;");
+    CodeBuilder.AppendLine("using Arbiter.Mapping;");
     CodeBuilder.AppendLine();
 
 
