@@ -149,6 +149,8 @@ app.MapDispatcherService().RequireAuthorization();
 app.MapDispatcherService().RequireAuthorization("RequireAdminRole");
 ```
 
+> **Important:** The dispatcher endpoint should always require an authenticated user. It is a single generic route that accepts any `IRequest` type known to the server, including the generic entity commands and queries, so a caller can send any command or query the application can handle, not only the ones the client UI uses. Authorization applies to the route as a whole and is not applied per request type, so an anonymous endpoint exposes every command and query to anonymous callers. Keep anonymous operations, such as a public form, on a separate endpoint or controller that handles only that operation.
+
 ### Types in `object` members
 
 A MessagePack value in an `object`, interface or abstract member, such as `EntityFilter.Value`, carries its type name, and the server creates that type. Only these types are created:

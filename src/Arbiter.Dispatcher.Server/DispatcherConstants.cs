@@ -42,6 +42,20 @@ public static class DispatcherConstants
     public const string ServerVersionHeader = "X-Server-Version";
 
     /// <summary>
+    /// The HTTP header name the client sends to mark the request as a script request, not a browser navigation.
+    /// </summary>
+    /// <remarks>
+    /// With the value <see cref="RequestedWithValue"/>, cookie authentication returns 401 (Unauthorized) or 403 (Forbidden)
+    /// instead of redirecting to the login or access denied page, which the client would follow and read as a response.
+    /// </remarks>
+    public const string RequestedWithHeader = "X-Requested-With";
+
+    /// <summary>
+    /// The value of <see cref="RequestedWithHeader"/> that marks the request as a script request.
+    /// </summary>
+    public const string RequestedWithValue = "XMLHttpRequest";
+
+    /// <summary>
     /// The endpoint path for sending dispatcher messages.
     /// </summary>
     public const string DispatcherEndpoint = "/api/dispatcher/send";

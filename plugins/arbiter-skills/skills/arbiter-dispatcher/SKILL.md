@@ -38,6 +38,8 @@ var app = builder.Build();
 app.MapDispatcherService().RequireAuthorization();
 ```
 
+**Always require authentication on the dispatcher endpoint** — it is one generic route that accepts any `IRequest` type the server can handle (including generic entity commands), and authorization applies to the whole route, not per request type. Put anonymous operations on a separate endpoint.
+
 **WebAssembly client project**
 
 ```csharp

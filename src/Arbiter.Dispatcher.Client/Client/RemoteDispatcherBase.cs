@@ -136,6 +136,9 @@ public abstract class RemoteDispatcherBase : IDispatcher
         httpRequest.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
         httpRequest.Headers.Add(DispatcherConstants.RequestTypeHeader, requestName);
 
+        // cookie authentication returns 401 or 403 for a script request, instead of a redirect to the login page
+        httpRequest.Headers.Add(DispatcherConstants.RequestedWithHeader, DispatcherConstants.RequestedWithValue);
+
         // Send request and start reading response headers immediately
         using var httpResponse = await HttpClient
             .SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken)

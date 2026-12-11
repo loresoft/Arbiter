@@ -288,6 +288,10 @@ httpRequest.Headers.Add(DispatcherConstants.RequestTypeHeader, requestName);
 
 This header tells the server which CLR type to deserialize the body into. Application code does not set this header manually. See [Server](server.md) for the server-side handling details.
 
+The client also sends `X-Requested-With: XMLHttpRequest` to mark the request as a script request. When the server uses cookie authentication, a request that is not authenticated or not authorized gets a 401 or 403 response, and the client throws an `HttpRequestException` with that status code, instead of following the redirect to the login page.
+
+> **Note:** When the client and server are on different origins, the server must allow `X-Message-Request-Type` and `X-Requested-With` in `Access-Control-Allow-Headers`.
+
 ## Caching
 
 Queries that implement `ICacheResult` are automatically cached by `RemoteDispatcherBase` when an `HybridCache` service is registered in DI. The cache key, cache tag, and sliding expiration are read from the request object:

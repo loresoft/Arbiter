@@ -126,13 +126,15 @@ app.MapRazorComponents<App>()
     .AddInteractiveWebAssemblyRenderMode()
     .AddAdditionalAssemblies(typeof(Client.Routes).Assembly);
 
-// Map the /api/dispatcher/send endpoint; apply authorization as needed
+// Map the /api/dispatcher/send endpoint; require authentication
 app.MapDispatcherService().RequireAuthorization();
 
 app.Run();
 ```
 
 > **Note:** `AddDispatcherService()` registers the `DispatcherEndpoint` singleton and MessagePack serializer options. `MapDispatcherService()` maps the `POST /api/dispatcher/send` route. Both are required when WASM clients are in use.
+
+> **Important:** The dispatcher endpoint accepts any command or query the server can handle, so it should always require an authenticated user. See [Authorization](server.md#authorization).
 
 ## Next steps
 
