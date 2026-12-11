@@ -778,6 +778,8 @@ builder.Services.AddDispatcherService();
 app.MapDispatcherService().RequireAuthorization();
 ```
 
+> **Important:** The dispatcher endpoint should always require an authenticated user. It is a single generic route that accepts any `IRequest` type known to the server, including the generic entity commands and queries, and authorization applies to the route as a whole, not per request type. An anonymous endpoint exposes every command and query to anonymous callers; keep anonymous operations on a separate endpoint, see [Authorization](https://loresoft.github.io/Arbiter/guide/dispatcher/server.html#authorization).
+
 MessagePack responses are not compressed by the serializer. `AddDispatcherService` adds `application/x-msgpack` to the response compression MIME types, so add `AddResponseCompression` and `UseResponseCompression` to the host to compress them, see [Response compression](https://loresoft.github.io/Arbiter/guide/dispatcher/server.html#response-compression).
 
 ### Arbiter.Dispatcher.Client

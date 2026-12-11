@@ -38,14 +38,7 @@ var app = builder.Build();
 app.MapDispatcherService().RequireAuthorization();
 ```
 
-**Anonymous request types** — the endpoint authorizes per request type, so a mixed site (e.g. an anonymous purchase form) can keep `RequireAuthorization()` on the route and allow specific requests:
-
-```csharp
-[AllowAnonymous] // Microsoft.AspNetCore.Authorization
-public sealed class PurchaseCommand : IRequest<PurchaseResult> { /* ... */ }
-```
-
-`[Authorize(Roles = "...")]` on a request type adds requirements on top of the route authorization.
+**Always require authentication on the dispatcher endpoint** — it is one generic route that accepts any `IRequest` type the server can handle (including generic entity commands), and authorization applies to the whole route, not per request type. Put anonymous operations on a separate endpoint.
 
 **WebAssembly client project**
 

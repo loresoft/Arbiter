@@ -149,47 +149,7 @@ app.MapDispatcherService().RequireAuthorization();
 app.MapDispatcherService().RequireAuthorization("RequireAdminRole");
 ```
 
-The endpoint authorizes each request by its request type, after the `X-Message-Request-Type` header is resolved and before the body is read. The route authorization, the `FallbackPolicy`, and the authorization declared on the request type are combined into one policy, the same way the ASP.NET Core authorization middleware combines them. The middleware still authenticates the user; a failed check returns the same challenge (401) or forbid (403) response through `IAuthorizationMiddlewareResultHandler`, with a Problem Details body in the format of the request so the client throws an `HttpRequestException` with the status code and message. When the authentication handler or result handler writes its own response, the response is returned unchanged. Cookie authentication redirects to the login page, except for a request with `X-Requested-With: XMLHttpRequest`, which `JsonDispatcher` and `MessagePackDispatcher` send, so the dispatcher client gets the 401 or 403 response. A request whose type cannot be resolved gets the route authorization before the 400 response.
-
-### Anonymous requests
-
-An application with both anonymous and secured pages, such as an anonymous purchase form in an authenticated site, can allow anonymous users to send specific request types while the route requires authorization for everything else.
-
-Annotate the request type with `[AllowAnonymous]`:
-
-```csharp
-using Microsoft.AspNetCore.Authorization;
-
-[AllowAnonymous]
-public sealed class PurchaseCommand : IRequest<PurchaseResult>
-{
-    public string? ProductId { get; set; }
-    public int Quantity { get; set; }
-    public string? Email { get; set; }
-}
-```
-
-```csharp
-// Every other request type still requires an authenticated user
-app.MapDispatcherService().RequireAuthorization();
-```
-
-The attribute is from the `Microsoft.AspNetCore.Authorization` package, which Blazor WebAssembly projects already reference; a shared class library needs a package reference to it. The attribute is inherited, so a request type derived from an anonymous request type is also anonymous. Generic request types, such as the entity commands, cannot be annotated per entity; use a dedicated request type for anonymous operations.
-
-Request types can also declare additional requirements with `[Authorize]`, which are combined with the route authorization:
-
-```csharp
-[Authorize(Roles = "Administrator")]
-public sealed class RefundCommand : IRequest<RefundResult> { /* ... */ }
-```
-
-Notes:
-
-- `[AllowAnonymous]` on the request type takes precedence over `[Authorize]` on the same type, and `AllowAnonymous()` on the route allows every request type.
-- An anonymous request is dispatched with the current user, which is unauthenticated for an anonymous visitor. Handlers, validators and pipeline behaviors for an anonymous request type must not rely on an authenticated principal, such as for audit fields or tenant resolution, and must validate all input, since anyone can send the request.
-- A signed in user sending an anonymous request type is still authenticated, so `IRequestPrincipal` requests receive the user.
-- In Server Interactive render mode, `ServerDispatcher` calls the mediator in process without this endpoint; the anonymous page itself must allow anonymous access.
-- On the WebAssembly client, the `HttpClient` used by the dispatcher must be able to send requests without a signed in user. Cookie authentication works as is; a message handler that requires an access token, such as `AuthorizationMessageHandler`, throws for anonymous users.
+> **Important:** The dispatcher endpoint should always require an authenticated user. It is a single generic route that accepts any `IRequest` type known to the server, including the generic entity commands and queries, so a caller can send any command or query the application can handle, not only the ones the client UI uses. Authorization applies to the route as a whole and is not applied per request type, so an anonymous endpoint exposes every command and query to anonymous callers. Keep anonymous operations, such as a public form, on a separate endpoint or controller that handles only that operation.
 
 ### Types in `object` members
 
@@ -237,8 +197,6 @@ All errors are returned as RFC 7807 Problem Details responses. The format (JSON 
 | Scenario | HTTP status | Detail |
 | :--- | :--- | :--- |
 | Missing `X-Message-Request-Type` header | 400 | `"Missing X-Message-Request-Type header"` |
-| User is not authenticated for the request type | 401 (challenge) | `"Authentication is required to send the request."` |
-| User is not authorized for the request type | 403 (forbid) | `"The user is not authorized to send the request."` |
 | Unknown type name in header | 400 | `"Unable to resolve request type: <name>"` |
 | Type in header is not a concrete `IRequest` | 400 | `"Unsupported request type: <name>"` |
 | Deserialization failure | 400 | `"Failed to deserialize request of type: <name>"` |
@@ -313,10 +271,7 @@ The `DispatcherEndpoint` uses structured logging at the following levels:
 | `Warning` | Unable to resolve request type from header value |
 | `Warning` | `ApplicationVersion` is not a valid header value, so `X-Server-Version` is not sent |
 | `Warning` | Failed to deserialize request body |
-| `Information` | Request not authorized for the request type |
 | `Error` | Unhandled exception during dispatch |
-
-The `dispatch received` activity of the `Arbiter.Dispatcher` source is tagged with the request type (`dispatch.request_type`) and the user name (`enduser.name`). When a request type authenticates a scheme that the authentication middleware did not, the user name is updated and a `Dispatch authorized: {UserName}` logging scope is added. A request that is not authorized has the `Error` status and its response status code, such as `401` or `403`, in `error.type`.
 
 Enable mediator tracing and metrics using OpenTelemetry to gain visibility into handler execution times and throughput:
 
