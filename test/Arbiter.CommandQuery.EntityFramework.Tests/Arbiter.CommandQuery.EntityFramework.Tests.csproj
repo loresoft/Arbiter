@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Arbiter.CommandQuery.EntityFramework\Arbiter.CommandQuery.EntityFramework.csproj" />
+    <ProjectReference Include="..\..\src\Arbiter.CommandQuery.EntityFramework.SqlServer\Arbiter.CommandQuery.EntityFramework.SqlServer.csproj" />
     <ProjectReference Include="..\..\src\Arbiter.Dispatcher.Client\Arbiter.Dispatcher.Client.csproj" />
     <ProjectReference Include="..\..\src\Arbiter.Mapping.Generators\Arbiter.Mapping.Generators.csproj">
       <OutputItemType>Analyzer</OutputItemType>

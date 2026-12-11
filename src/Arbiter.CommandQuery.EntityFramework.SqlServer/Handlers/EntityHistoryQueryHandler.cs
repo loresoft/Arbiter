@@ -1,5 +1,4 @@
 using System.Linq.Dynamic.Core;
-using System.Text;
 
 using Arbiter.CommandQuery.Commands;
 using Arbiter.CommandQuery.Definitions;
@@ -9,8 +8,6 @@ using Arbiter.CommandQuery.Queries;
 using Arbiter.Mapping;
 
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Arbiter.CommandQuery.EntityFramework.Handlers;
@@ -27,11 +24,11 @@ namespace Arbiter.CommandQuery.EntityFramework.Handlers;
 /// <typeparam name="TReadModel">The output model type returned for each version of the entity.</typeparam>
 /// <remarks>
 /// <para>
-/// The versions are read with a raw <c>SELECT ... FROM [schema].[table] FOR SYSTEM_TIME ALL</c> query composed with LINQ,
-/// so no dependency on the <c>Microsoft.EntityFrameworkCore.SqlServer</c> package is required. The column list is built
-/// from the Entity Framework model, which allows the period columns to be declared <c>HIDDEN</c> in the table.
-/// The <see cref="ITrackHistory.PeriodStart"/> and <see cref="ITrackHistory.PeriodEnd"/> properties of <typeparamref name="TEntity"/>
-/// must be mapped to the temporal table's period columns.
+/// The versions are read with the Entity Framework Core SQL Server temporal query operator
+/// <see cref="SqlServerDbSetExtensions.TemporalAll{TEntity}(DbSet{TEntity})"/>, which translates to
+/// <c>FOR SYSTEM_TIME ALL</c>. <typeparamref name="TEntity"/> must be configured as a temporal table in the model using
+/// <c>IsTemporal</c>, with the <see cref="ITrackHistory.PeriodStart"/> and <see cref="ITrackHistory.PeriodEnd"/>
+/// properties mapped as the period start and end.
 /// </para>
 /// <para>
 /// When no sort is specified, the most recent version is returned first. When <typeparamref name="TReadModel"/> implements
@@ -43,11 +40,6 @@ public class EntityHistoryQueryHandler<TContext, TEntity, TKey, TReadModel>
     where TContext : DbContext
     where TEntity : class, IHaveIdentifier<TKey>, ITrackHistory
 {
-    /// <summary>
-    /// The provider name of the SQL Server Entity Framework Core database provider.
-    /// </summary>
-    protected const string SqlServerProviderName = "Microsoft.EntityFrameworkCore.SqlServer";
-
     /// <summary>
     /// Represents the name of the entity type associated with <typeparamref name="TEntity"/>.
     /// </summary>
@@ -79,6 +71,7 @@ public class EntityHistoryQueryHandler<TContext, TEntity, TKey, TReadModel>
     /// <see cref="QueryPaged"/>.
     /// </remarks>
     /// <exception cref="NotSupportedException">Thrown when the database provider is not SQL Server.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when <typeparamref name="TEntity"/> is not mapped to a temporal table.</exception>
     protected override async ValueTask<EntityPagedResult<TReadModel>?> Process(
         EntityHistoryQuery<TKey, TReadModel> request,
         CancellationToken cancellationToken = default)
@@ -127,72 +120,32 @@ public class EntityHistoryQueryHandler<TContext, TEntity, TKey, TReadModel>
     /// </summary>
     /// <returns>An <see cref="IQueryable{T}"/> over all versions in the temporal table.</returns>
     /// <remarks>
-    /// The default implementation requires the SQL Server provider and uses <see cref="BuildHistorySql"/> with
-    /// <see cref="RelationalQueryableExtensions.FromSqlRaw{TEntity}(DbSet{TEntity}, string, object[])"/>.
-    /// Override to support another provider or a different temporal source.
+    /// The default implementation verifies the context uses the SQL Server provider and that <typeparamref name="TEntity"/>
+    /// is mapped to a temporal table, then uses <see cref="SqlServerDbSetExtensions.TemporalAll{TEntity}(DbSet{TEntity})"/>.
+    /// Override to use a different temporal operator or source.
     /// </remarks>
     /// <exception cref="NotSupportedException">Thrown when the database provider is not SQL Server.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when <typeparamref name="TEntity"/> is not mapped to a temporal table.</exception>
     protected virtual IQueryable<TEntity> CreateHistoryQuery()
     {
-        var providerName = DataContext.Database.ProviderName;
-        if (!string.Equals(providerName, SqlServerProviderName, StringComparison.Ordinal))
+        if (!DataContext.Database.IsSqlServer())
         {
             throw new NotSupportedException(
-                $"Entity history queries require SQL Server system-versioned temporal tables. The database provider '{providerName}' for context '{ContextName}' is not supported.");
+                $"Entity history queries require SQL Server system-versioned temporal tables. The database provider '{DataContext.Database.ProviderName}' for context '{ContextName}' is not supported.");
         }
 
-        var sql = BuildHistorySql();
-
-        return DataContext
-            .Set<TEntity>()
-            .FromSqlRaw(sql);
-    }
-
-    /// <summary>
-    /// Builds the SQL statement that selects all versions of <typeparamref name="TEntity"/> using <c>FOR SYSTEM_TIME ALL</c>.
-    /// </summary>
-    /// <returns>A composable SQL <c>SELECT</c> statement built only from Entity Framework model metadata.</returns>
-    /// <remarks>
-    /// Columns are listed explicitly, instead of using <c>*</c>, so that period columns declared <c>HIDDEN</c> are returned.
-    /// </remarks>
-    /// <exception cref="InvalidOperationException">Thrown when <typeparamref name="TEntity"/> is not mapped to a table in the model.</exception>
-    protected virtual string BuildHistorySql()
-    {
         var entityType = DataContext.Model.FindEntityType(typeof(TEntity))
             ?? throw new InvalidOperationException($"The entity type '{EntityName}' is not part of the model for context '{ContextName}'.");
 
-        var tableName = entityType.GetTableName()
-            ?? throw new InvalidOperationException($"The entity type '{EntityName}' is not mapped to a table.");
-
-        var schema = entityType.GetSchema();
-
-        var table = entityType
-            .GetTableMappings()
-            .Select(m => m.Table)
-            .FirstOrDefault(t => string.Equals(t.Name, tableName, StringComparison.Ordinal)
-                && string.Equals(t.Schema, schema, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException($"The table mapping for entity type '{EntityName}' could not be found.");
-
-        var sqlHelper = DataContext.GetService<ISqlGenerationHelper>();
-
-        var builder = new StringBuilder("SELECT ");
-        bool first = true;
-
-        foreach (var column in table.Columns)
+        if (!entityType.IsTemporal())
         {
-            if (!first)
-                builder.Append(", ");
-
-            builder.Append(sqlHelper.DelimitIdentifier(column.Name));
-            first = false;
+            throw new InvalidOperationException(
+                $"The entity type '{EntityName}' is not mapped to a temporal table. Configure the table with 'IsTemporal' in the model for context '{ContextName}'.");
         }
 
-        builder
-            .Append(" FROM ")
-            .Append(sqlHelper.DelimitIdentifier(tableName, schema))
-            .Append(" FOR SYSTEM_TIME ALL");
-
-        return builder.ToString();
+        return DataContext
+            .Set<TEntity>()
+            .TemporalAll();
     }
 
     /// <summary>

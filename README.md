@@ -109,6 +109,7 @@ public class UserController : ControllerBase
 | Library                                                                     | Package                                                                                                                                                                                  | Description                                                      |
 | :-------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------- |
 | [Arbiter.CommandQuery.EntityFramework](#arbitercommandqueryentityframework) | [![Arbiter.CommandQuery.EntityFramework](https://img.shields.io/nuget/v/Arbiter.CommandQuery.EntityFramework.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.EntityFramework/) | Entity Framework Core handlers for the base Commands and Queries |
+| [Arbiter.CommandQuery.EntityFramework.SqlServer](#arbitercommandqueryentityframeworksqlserver) | [![Arbiter.CommandQuery.EntityFramework.SqlServer](https://img.shields.io/nuget/v/Arbiter.CommandQuery.EntityFramework.SqlServer.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.EntityFramework.SqlServer/) | SQL Server specific Entity Framework Core handlers, such as temporal history |
 | [Arbiter.CommandQuery.MongoDB](#arbitercommandquerymongodb)                 | [![Arbiter.CommandQuery.MongoDB](https://img.shields.io/nuget/v/Arbiter.CommandQuery.MongoDB.svg)](https://www.nuget.org/packages/Arbiter.CommandQuery.MongoDB/)                         | MongoDB handlers for the base Commands and Queries               |
 
 ### Web Integration Packages
@@ -581,6 +582,32 @@ services.AddSingleton<IMapper, ServiceProviderMapper>();
 // Register Entity Framework handlers for each entity
 services.AddEntityQueries<TrackerContext, Product, int, ProductReadModel>();
 services.AddEntityCommands<TrackerContext, Product, int, ProductReadModel, ProductCreateModel, ProductUpdateModel>();
+```
+
+### Arbiter.CommandQuery.EntityFramework.SqlServer
+
+SQL Server specific Entity Framework Core handlers, such as querying the version history of an entity stored in a system-versioned temporal table, and change tracking queries.
+
+```bash
+dotnet add package Arbiter.CommandQuery.EntityFramework.SqlServer
+```
+
+#### SQL Server Setup
+
+```csharp
+// Entity implements ITrackHistory and is mapped with IsTemporal
+services.AddEntityHistoryQuery<TrackerContext, Product, int, ProductReadModel>();
+
+// Query every version of a product, most recent first
+var query = new EntityHistoryQuery<int, ProductReadModel>(principal, productId);
+var result = await mediator.Send(query);
+
+// Change tracking; table, schema, and primary key are discovered from the model
+var version = await dataContext.GetChangeTrackingVersionAsync();
+var changedIds = await dataContext
+    .GetChangedIdentifiers<Product, int>(lastVersion)
+    .Select(p => p.Id)
+    .ToListAsync();
 ```
 
 ### Arbiter.CommandQuery.MongoDB

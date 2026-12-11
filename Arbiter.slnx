@@ -66,6 +66,7 @@
     <Project Path="test/Arbiter.Storage.Blobs.Tests/Arbiter.Storage.Blobs.Tests.csproj" />
   </Folder>
   <Project Path="src/Arbiter.CommandQuery.Endpoints/Arbiter.CommandQuery.Endpoints.csproj" />
+  <Project Path="src/Arbiter.CommandQuery.EntityFramework.SqlServer/Arbiter.CommandQuery.EntityFramework.SqlServer.csproj" />
   <Project Path="src/Arbiter.CommandQuery.EntityFramework/Arbiter.CommandQuery.EntityFramework.csproj" />
   <Project Path="src/Arbiter.CommandQuery.MongoDB/Arbiter.CommandQuery.MongoDB.csproj" />
   <Project Path="src/Arbiter.CommandQuery.Mvc/Arbiter.CommandQuery.Mvc.csproj" Id="2b53d754-a9d9-498e-91d1-f2f3810b8c42" />

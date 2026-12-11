@@ -93,5 +93,6 @@
     <PackageVersion Update="Microsoft.AspNetCore.Components.Authorization" Version="10.0.16" />
     <PackageVersion Update="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
     <PackageVersion Update="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
   </ItemGroup>
 </Project>

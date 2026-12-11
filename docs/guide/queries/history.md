@@ -17,14 +17,22 @@ public record EntityHistoryQuery<TKey, TReadModel> : CacheableQueryBase<EntityPa
 
 ## Key Features
 
-- **All Versions**: Reads current and historical rows using `FOR SYSTEM_TIME ALL`
-- **No Extra Packages**: Uses `FromSqlRaw`, so `Microsoft.EntityFrameworkCore.SqlServer` is not required by the library
-- **Hidden Period Columns**: Builds an explicit column list from the EF model, so `HIDDEN` period columns are supported
+- **All Versions**: Reads current and historical rows with the EF Core `TemporalAll()` operator (`FOR SYSTEM_TIME ALL`)
+- **SQL Server Package**: The handler ships in `Arbiter.CommandQuery.EntityFramework.SqlServer`, keeping the base Entity Framework package provider neutral
+- **Hidden Period Columns**: Period columns mapped with `IsTemporal` are supported, including `HIDDEN` columns
 - **Filtering, Sorting, Paging**: Full `EntityQuery` support, the same as the [Paged Query](paged.md)
 - **Default Ordering**: Most recent version first when no sort is specified
 - **Period Normalization**: `ITrackHistory` read models get UTC periods and an open-ended `PeriodEnd` of `DateTime.MaxValue`
 - **Tenant Support**: Optional multi-tenant filtering through `TenantHistoryQueryBehavior`
-- **Provider Check**: Throws `NotSupportedException` when the context is not using SQL Server
+- **Model Checks**: Throws `NotSupportedException` when the context is not using SQL Server, and `InvalidOperationException` when the entity is not mapped to a temporal table
+
+## Installation
+
+```shell
+dotnet add package Arbiter.CommandQuery.EntityFramework.SqlServer
+```
+
+The query and tenant behavior are part of `Arbiter.CommandQuery`; the Entity Framework handler and its registration are part of `Arbiter.CommandQuery.EntityFramework.SqlServer`.
 
 ## Type Parameters
 
@@ -91,7 +99,7 @@ public class Product : IHaveIdentifier<int>, ITrackCreated, ITrackUpdated, ITrac
 
 ### Entity Mapping
 
-Map the period properties to the temporal period columns. Using `IsTemporal` from the SQL Server provider in your application is the simplest option:
+The entity must be configured as a temporal table with `IsTemporal`, mapping the `ITrackHistory` properties as the period start and end:
 
 ```csharp
 builder.ToTable("Product", "dbo", tableBuilder => tableBuilder.IsTemporal(temporal =>
@@ -134,6 +142,8 @@ Override `NormalizeHistory` in a derived handler to customize this behavior.
 The history query is not registered by `AddEntityQueries`. Register it for each temporal entity:
 
 ```csharp
+using Arbiter.CommandQuery.EntityFramework;
+
 services.AddEntityHistoryQuery<TrackerContext, Product, int, ProductReadModel>();
 ```
 
@@ -195,14 +205,13 @@ var result = await mediator.Send(query);
 
 | Method                | Description                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------- |
-| `CreateHistoryQuery`  | Creates the base `IQueryable<TEntity>`; checks the provider and calls `BuildHistorySql`      |
-| `BuildHistorySql`     | Builds the `SELECT ... FROM [schema].[table] FOR SYSTEM_TIME ALL` SQL from the EF model     |
+| `CreateHistoryQuery`  | Creates the base `IQueryable<TEntity>`; checks the provider and model, then calls `TemporalAll()` |
 | `BuildQuery`          | Applies the `EntityQuery` filter and raw query                                              |
 | `QueryTotal`          | Counts the matching versions                                                                |
 | `QueryPaged`          | Sorts, pages, and projects the versions                                                     |
 | `NormalizeHistory`    | Normalizes the period values of each read model                                             |
 
-For example, when the provider supports temporal queries, `CreateHistoryQuery` can be overridden to use `TemporalAll()`:
+For example, `CreateHistoryQuery` can be overridden to limit the versions to a time range with `TemporalBetween()`:
 
 ```csharp
 public class ProductHistoryQueryHandler
@@ -214,7 +223,7 @@ public class ProductHistoryQueryHandler
     }
 
     protected override IQueryable<Product> CreateHistoryQuery()
-        => DataContext.Products.TemporalAll();
+        => DataContext.Products.TemporalBetween(DateTime.UtcNow.AddYears(-1), DateTime.UtcNow);
 }
 ```
 
@@ -228,8 +237,8 @@ public class ProductHistoryQueryHandler
 
 - **`ArgumentNullException`**: When the request parameter is null
 - **`NotSupportedException`**: When the `DbContext` is not using the SQL Server provider
-- **`InvalidOperationException`**: When the entity is not mapped to a table
-- **`SqlException`**: When the table is not system-versioned
+- **`InvalidOperationException`**: When the entity is not part of the model or not configured with `IsTemporal`
+- **`SqlException`**: When the database table is not system-versioned
 
 ## Best Practices
 

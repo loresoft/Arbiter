@@ -15,6 +15,27 @@ dotnet add package Arbiter.CommandQuery.EntityFramework
 
 Pairs with `Arbiter.CommandQuery` (base) and `Arbiter.Mapping` (read/update model mapping).
 
+SQL Server specific handlers (temporal table history via `TemporalAll()`) and change tracking extensions are in a separate package:
+
+```bash
+dotnet add package Arbiter.CommandQuery.EntityFramework.SqlServer
+```
+
+```csharp
+// Change tracking (enabled on database + table); table/schema/pkey discovered from the EF model
+var version    = await dataContext.GetChangeTrackingVersionAsync();                 // long?, null if disabled
+var minimum    = await dataContext.GetChangeTrackingMinValidVersionAsync<Product>(); // full sync if lastVersion < minimum
+var changedIds = dataContext.GetChangedIdentifiers<Product, int>(lastVersion);       // IQueryable<EntityIdentifierModel<int>>
+
+// composable: join to load changed rows; left join so a null product = deleted row
+var changes = await (
+        from c in dataContext.GetChangedIdentifiers<Product, int>(lastVersion)
+        join p in dataContext.Products on c.Id equals p.Id into products
+        from p in products.DefaultIfEmpty()
+        select new { c.Id, Product = p })
+    .ToListAsync();
+```
+
 ## Register
 
 ```csharp
@@ -72,6 +93,7 @@ services.AddEntityIdentifiersQuery<int, ProductReadModel, MyHandler>();
 services.AddEntityPagedQuery      <ProductReadModel,      MyHandler>();
 
 // Temporal history (SQL Server system-versioned table; entity implements ITrackHistory)
+// Requires the Arbiter.CommandQuery.EntityFramework.SqlServer package (namespace Arbiter.CommandQuery.EntityFramework)
 services.AddEntityHistoryQuery<TrackerContext, Product, int, ProductReadModel>();
 
 // Commands (DbContext-backed)

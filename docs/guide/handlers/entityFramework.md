@@ -16,13 +16,77 @@ This package provides pre-built handlers that implement the standard entity oper
 - **`EntityIdentifierQueryHandler`** - Retrieve a single entity by its identifier
 - **`EntityIdentifiersQueryHandler`** - Retrieve multiple entities by their identifiers  
 - **`EntityPagedQueryHandler`** - Retrieve entities with pagination, filtering, and sorting
-- **`EntityHistoryQueryHandler`** - Page through every version of an entity in a SQL Server temporal table ([History Query](../queries/history.md))
 
 ### Command Handlers
 
 - **`EntityCreateCommandHandler`** - Create new entities with automatic audit tracking
 - **`EntityUpdateCommandHandler`** - Update existing entities with built-in upsert logic (Version 2.0)
 - **`EntityDeleteCommandHandler`** - Delete entities with soft delete support
+
+### SQL Server Handlers
+
+The `Arbiter.CommandQuery.EntityFramework.SqlServer` package adds handlers that use SQL Server specific Entity Framework Core features:
+
+- **`EntityHistoryQueryHandler`** - Page through every version of an entity in a SQL Server temporal table using `TemporalAll()` ([History Query](../queries/history.md))
+
+It also includes `ChangeTrackingExtensions` for SQL Server [change tracking](https://learn.microsoft.com/sql/relational-databases/track-changes/about-change-tracking-sql-server). The table, schema, and primary key column are discovered from the Entity Framework model:
+
+| Method                                             | Description                                                                         |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `GetChangeTrackingVersionAsync()`                  | Gets `CHANGE_TRACKING_CURRENT_VERSION()`; `null` when change tracking is disabled    |
+| `GetChangeTrackingMinValidVersionAsync<TEntity>()` | Gets `CHANGE_TRACKING_MIN_VALID_VERSION()` for the entity table                     |
+| `GetChangedIdentifiers<TEntity, TKey>(version)`    | Gets the identifiers changed since `version` using `CHANGETABLE(CHANGES ...)`       |
+
+```csharp
+using Arbiter.CommandQuery.EntityFramework;
+
+// a full sync is required when the stored version has been cleaned up
+var minimum = await dataContext.GetChangeTrackingMinValidVersionAsync<Product>();
+bool fullSync = lastVersion < minimum;
+
+// read the current version before the changes so nothing is missed on the next sync
+var currentVersion = await dataContext.GetChangeTrackingVersionAsync();
+
+var changedIds = await dataContext
+    .GetChangedIdentifiers<Product, int>(lastVersion)
+    .Select(p => p.Id)
+    .ToListAsync();
+```
+
+`GetChangedIdentifiers` returns a composable `IQueryable`, so it can be joined to the table to load the changed rows in a single query:
+
+```csharp
+// inner join, the changed rows that still exist (inserted or updated)
+var changedProducts = await (
+        from c in dataContext.GetChangedIdentifiers<Product, int>(lastVersion)
+        join p in dataContext.Products on c.Id equals p.Id
+        select p)
+    .ToListAsync();
+```
+
+Deleted rows are still returned by change tracking but no longer exist in the table. Use a left join to include them, where a `null` row means the entity was deleted:
+
+```csharp
+// left join, a null product means the row was deleted
+var changes = await (
+        from c in dataContext.GetChangedIdentifiers<Product, int>(lastVersion)
+        join p in dataContext.Products on c.Id equals p.Id into products
+        from p in products.DefaultIfEmpty()
+        select new { c.Id, Product = p })
+    .ToListAsync();
+
+var deletedIds = changes
+    .Where(c => c.Product == null)
+    .Select(c => c.Id)
+    .ToList();
+
+var upserts = changes
+    .Where(c => c.Product != null)
+    .Select(c => c.Product!)
+    .ToList();
+```
+
+Change tracking must be enabled on the database and the table, and the entity must have a single column primary key.
 
 ## Installation
 
@@ -34,6 +98,12 @@ OR
 
 ```shell
 dotnet add package Arbiter.CommandQuery.EntityFramework
+```
+
+For the SQL Server specific handlers, also add:
+
+```shell
+dotnet add package Arbiter.CommandQuery.EntityFramework.SqlServer
 ```
 
 ## Prerequisites
@@ -89,6 +159,7 @@ services.AddEntityUpdateCommand<TrackerContext, Product, int, ProductReadModel, 
 services.AddEntityDeleteCommand<TrackerContext, Product, int, ProductReadModel>();
 
 // Register the history query for a SQL Server temporal table (entity implements ITrackHistory)
+// Requires the Arbiter.CommandQuery.EntityFramework.SqlServer package
 services.AddEntityHistoryQuery<TrackerContext, Product, int, ProductReadModel>();
 ```
 

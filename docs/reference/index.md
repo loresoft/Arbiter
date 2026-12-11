@@ -21,6 +21,7 @@ This API reference provides comprehensive documentation for the Arbiter library 
 
 - **Arbiter.CommandQuery** - Foundation package providing base commands, queries, behaviors, and domain models
 - **Arbiter.CommandQuery.EntityFramework** - Entity Framework Core handlers for CRUD operations and data access
+- **Arbiter.CommandQuery.EntityFramework.SqlServer** - SQL Server specific Entity Framework Core handlers, such as temporal table history queries
 - **Arbiter.CommandQuery.MongoDB** - MongoDB-specific handlers for document database operations
 - **Arbiter.CommandQuery.Endpoints** - Minimal API endpoints for exposing commands and queries via HTTP
 - **Arbiter.CommandQuery.Mvc** - ASP.NET Core MVC controllers for traditional web API development
