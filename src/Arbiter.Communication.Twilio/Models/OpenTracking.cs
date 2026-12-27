@@ -2,11 +2,14 @@ using System.Text.Json.Serialization;
 
 namespace Arbiter.Communication.Twilio.Models;
 
-public class OpenTracking
+/// <summary>
+/// Represents the open tracking setting of a SendGrid email.
+/// </summary>
+public class OpenTracking : MailSetting
 {
-    [JsonPropertyName("enable")]
-    public bool Enable { get; set; }
-
+    /// <summary>
+    /// Gets or sets the tag in the email body replaced by the open tracking pixel.
+    /// </summary>
     [JsonPropertyName("substitution_tag")]
-    public string SubstitutionTag { get; set; }
+    public string? SubstitutionTag { get; set; }
 }

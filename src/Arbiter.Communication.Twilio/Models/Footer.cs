@@ -2,14 +2,20 @@ using System.Text.Json.Serialization;
 
 namespace Arbiter.Communication.Twilio.Models;
 
-public class Footer
+/// <summary>
+/// Represents the default footer added to a SendGrid email.
+/// </summary>
+public class Footer : MailSetting
 {
-    [JsonPropertyName("enable")]
-    public bool Enable { get; set; }
-
+    /// <summary>
+    /// Gets or sets the plain text content of the footer.
+    /// </summary>
     [JsonPropertyName("text")]
-    public string Text { get; set; }
+    public string? Text { get; set; }
 
+    /// <summary>
+    /// Gets or sets the HTML content of the footer.
+    /// </summary>
     [JsonPropertyName("html")]
-    public string Html { get; set; }
+    public string? Html { get; set; }
 }

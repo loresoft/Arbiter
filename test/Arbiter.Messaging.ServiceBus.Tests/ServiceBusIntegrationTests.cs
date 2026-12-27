@@ -15,6 +15,13 @@ public class ServiceBusIntegrationTests
 
     public IServiceProvider Services => Application.Services;
 
+    [Before(Test)]
+    public void EnsureConfigured()
+    {
+        // dotnet user-secrets set "AzureWebJobsServiceBus" "<Connection String>" --id "a6c8f6a5-2d49-4b1b-a7df-0243c7ed11b7"
+        UserSecrets.Configuration.GetConnectionStringOrSkip("AzureWebJobsServiceBus");
+    }
+
     [Test]
     public async Task SendQueueMessage()
     {

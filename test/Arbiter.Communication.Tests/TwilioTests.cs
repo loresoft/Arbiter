@@ -18,9 +18,18 @@ public class TwilioTests
 
     public IServiceProvider Services => Application.Services;
 
-    [Test, Skip("Local Only")]
+    [Test]
+    [Category("LocalOnly")]
     public async Task SendPasswordResetTest()
     {
+        var configuration = Services.GetRequiredService<IConfiguration>();
+
+        // dotnet user-secrets set "Email:RecipientAddress" "<Recipient Address>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        // dotnet user-secrets set "Email:RecipientName" "<Recipient Name>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        configuration.GetSecretOrSkip("Email:ServiceKey");
+        var recipientAddress = configuration.GetSecretOrSkip("Email:RecipientAddress");
+        var recipientName = configuration.GetSecretOrSkip("Email:RecipientName");
+
         var templateService = Services.GetRequiredService<IEmailTemplateService>();
         templateService.Should().NotBeNull();
 
@@ -36,16 +45,6 @@ public class TwilioTests
             CompanyName = "Arbiter Inc.",
             Link = "https://example.com/reset-password?token=12345"
         };
-
-        var configuration = Services.GetRequiredService<IConfiguration>();
-
-        // dotnet user-secrets set "Email:RecipientAddress" "<Recipient Address>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
-        // dotnet user-secrets set "Email:RecipientName" "<Recipient Name>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
-        var recipientAddress = configuration.GetValue<string>("Email:RecipientAddress");
-        recipientAddress.Should().NotBeNullOrEmpty();
-
-        var recipientName = configuration.GetValue<string>("Email:RecipientName");
-        recipientName.Should().NotBeNullOrEmpty();
 
         var recipients = EmailBuilder.Create()
             .To(recipientAddress, recipientName)
@@ -61,9 +60,18 @@ public class TwilioTests
         result.Successful.Should().BeTrue();
     }
 
-    [Test, Skip("Local Only")]
+    [Test]
+    [Category("LocalOnly")]
     public async Task SendPasswordResetBccTest()
     {
+        var configuration = Services.GetRequiredService<IConfiguration>();
+
+        // dotnet user-secrets set "Email:RecipientAddress" "<Recipient Address>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        // dotnet user-secrets set "Email:RecipientName" "<Recipient Name>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        configuration.GetSecretOrSkip("Email:ServiceKey");
+        var recipientAddress = configuration.GetSecretOrSkip("Email:RecipientAddress");
+        var recipientName = configuration.GetSecretOrSkip("Email:RecipientName");
+
         var templateService = Services.GetRequiredService<IEmailTemplateService>();
         templateService.Should().NotBeNull();
 
@@ -80,16 +88,6 @@ public class TwilioTests
             Link = "https://example.com/reset-password?token=12345"
         };
 
-        var configuration = Services.GetRequiredService<IConfiguration>();
-
-        // dotnet user-secrets set "Email:RecipientAddress" "<Recipient Address>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
-        // dotnet user-secrets set "Email:RecipientName" "<Recipient Name>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
-        var recipientAddress = configuration.GetValue<string>("Email:RecipientAddress");
-        recipientAddress.Should().NotBeNullOrEmpty();
-
-        var recipientName = configuration.GetValue<string>("Email:RecipientName");
-        recipientName.Should().NotBeNullOrEmpty();
-
         var recipients = EmailBuilder.Create()
             .Bcc(recipientAddress, recipientName)
             .BuildRecipients();
@@ -104,9 +102,17 @@ public class TwilioTests
         result.Successful.Should().BeTrue();
     }
 
-    [Test, Skip("Local Only")]
+    [Test]
+    [Category("LocalOnly")]
     public async Task SendVerificationCodeTest()
     {
+        var configuration = Services.GetRequiredService<IConfiguration>();
+
+        // dotnet user-secrets set "Sms:RecipientNumber" "<Recipient Number>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        configuration.GetSecretOrSkip("Sms:UserName");
+        configuration.GetSecretOrSkip("Sms:Password");
+        var recipient = configuration.GetSecretOrSkip("Sms:RecipientNumber");
+
         var templateService = Services.GetRequiredService<ISmsTemplateService>();
         templateService.Should().NotBeNull();
 
@@ -116,17 +122,11 @@ public class TwilioTests
         var twilioDeliveryService = deliveryService as TwilioSmsDeliveryService;
         twilioDeliveryService.Should().NotBeNull();
 
-        var configuration = Services.GetRequiredService<IConfiguration>();
-
         var securityCodeMessage = new SecurityCodeMessage
         {
             ProductName = "Arbiter",
             Code = "123456"
         };
-
-        // dotnet user-secrets set "Sms:RecipientNumber" "<Recipient Number>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
-        var recipient = configuration.GetValue<string>("Sms:RecipientNumber");
-        recipient.Should().NotBeNullOrEmpty();
 
         var result = await templateService.Send(TemplateNames.VerificationCode, securityCodeMessage, recipient);
 

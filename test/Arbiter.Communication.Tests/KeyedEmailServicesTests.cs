@@ -12,8 +12,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
-using SendGrid;
-
 namespace Arbiter.Communication.Tests;
 
 public class KeyedEmailServicesTests
@@ -246,7 +244,8 @@ public class KeyedEmailServicesTests
 
         var action = () => serviceProvider.GetRequiredKeyedService<IEmailDeliveryService>("Marketing");
 
-        action.Should().Throw<InvalidOperationException>();
+        action.Should().Throw<InvalidOperationException>()
+            .WithMessage("SendGrid API key is not configured for 'Marketing'*");
     }
 
     [Test]

@@ -17,9 +17,18 @@ public class AzureTests
 
     public IServiceProvider Services => Application.Services;
 
-    [Test, Skip("Local Only")]
+    [Test]
+    [Category("LocalOnly")]
     public async Task SendPasswordResetTest()
     {
+        var configuration = Services.GetRequiredService<IConfiguration>();
+
+        // dotnet user-secrets set "Email:RecipientAddress" "<Recipient Address>" --id "124f13a8-a53b-4af2-accc-6407ba0340e2"
+        // dotnet user-secrets set "Email:RecipientName" "<Recipient Name>" --id "124f13a8-a53b-4af2-accc-6407ba0340e2"
+        configuration.GetSecretOrSkip("ConnectionStrings:ArbiterCommunication");
+        var recipientAddress = configuration.GetSecretOrSkip("Email:RecipientAddress");
+        var recipientName = configuration.GetSecretOrSkip("Email:RecipientName");
+
         var templateService = Services.GetRequiredService<IEmailTemplateService>();
         templateService.Should().NotBeNull();
 
@@ -35,18 +44,6 @@ public class AzureTests
             CompanyName = "Arbiter Inc.",
             Link = "https://example.com/reset-password?token=12345"
         };
-
-        var configuration = Services.GetRequiredService<IConfiguration>();
-        configuration.Should().NotBeNull();
-
-        // dotnet user-secrets set "Email:RecipientAddress" "<Recipient Address>" --id "124f13a8-a53b-4af2-accc-6407ba0340e2"
-        // dotnet user-secrets set "Email:RecipientName" "<Recipient Name>" --id "124f13a8-a53b-4af2-accc-6407ba0340e2"
-
-        var recipientAddress = configuration.GetValue<string>("Email:RecipientAddress");
-        recipientAddress.Should().NotBeNullOrEmpty();
-
-        var recipientName = configuration.GetValue<string>("Email:RecipientName");
-        recipientName.Should().NotBeNullOrEmpty();
 
         var recipients = EmailBuilder.Create()
             .To(recipientAddress, recipientName)

@@ -4,11 +4,11 @@ using Arbiter.OpenTelemetry.Models;
 using Arbiter.OpenTelemetry.Queries;
 using Arbiter.Services;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Arbiter.OpenTelemetry.Monitor.Tests.Handlers;
 
-[Skip("Local Only")]
 [Category("LocalOnly")]
 public class LogRecordQueryHandlerTests
 {
@@ -18,6 +18,14 @@ public class LogRecordQueryHandlerTests
     public required TestApplication Application { get; init; }
 
     public IServiceProvider Services => Application.Services;
+
+    [Before(Test)]
+    public void EnsureConfigured()
+    {
+        // dotnet user-secrets set "LogAnalytics:WorkspaceId" "<Workspace Id>" --id "ec6100ae-a782-41b2-a6bf-1001173548df"
+        var configuration = Services.GetRequiredService<IConfiguration>();
+        configuration.GetSecretOrSkip("LogAnalytics:WorkspaceId");
+    }
 
     [Test]
     public async Task HandleWithRecentAppTracesQueryReturnsTraceSchemaAndFlexibleRows()
