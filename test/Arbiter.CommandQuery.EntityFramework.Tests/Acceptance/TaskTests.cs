@@ -2,12 +2,10 @@ using Arbiter.CommandQuery.Commands;
 using Arbiter.CommandQuery.EntityFramework.Tests.Constants;
 using Arbiter.CommandQuery.EntityFramework.Tests.Domain.Models;
 using Arbiter.CommandQuery.Queries;
+using Arbiter.Mapping;
 using Arbiter.Mediation;
 
 using Microsoft.Extensions.DependencyInjection;
-
-using SystemTextJsonPatch;
-using SystemTextJsonPatch.Operations;
 
 using Task = System.Threading.Tasks.Task;
 
@@ -62,22 +60,8 @@ public class TaskTests : DatabaseTestBase
         var listResult = await mediator.Send(listQuery);
         listResult.Should().NotBeNull();
 
-        // Patch Entity
-        var patchModel = new JsonPatchDocument();
-        patchModel.Operations.Add(new Operation
-        {
-            Op = "replace",
-            Path = "/Title",
-            Value = "Patch Update"
-        });
-
-        var patchCommand = new EntityPatchCommand<int, TaskReadModel>(MockPrincipal.Default, createResult.Id, patchModel);
-        var patchResult = await mediator.Send(patchCommand);
-        patchResult.Should().NotBeNull();
-        patchResult.Title.Should().Be("Patch Update");
-
         // Update Entity
-        var updateModel = mapper.Map<TaskReadModel, TaskUpdateModel>(patchResult);
+        var updateModel = mapper.Map<TaskReadModel, TaskUpdateModel>(identifierResult);
         updateModel.Title = "Update Command";
 
         var updateCommand = new EntityUpdateCommand<int, TaskUpdateModel, TaskReadModel>(MockPrincipal.Default, createResult.Id, updateModel);

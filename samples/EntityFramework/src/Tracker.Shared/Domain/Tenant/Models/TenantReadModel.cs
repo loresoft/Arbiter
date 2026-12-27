@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-
 using Arbiter.CommandQuery.Definitions;
 
 using MessagePack;
@@ -18,6 +15,11 @@ public partial class TenantReadModel
     public string? Description { get; set; }
 
     #endregion
+
+    public int TaskCount { get; set; }
+
+    [SequenceEquality]
+    public List<string>? Tasks { get; set; }
 
     public override string ToString()
         => Name;

@@ -37,13 +37,23 @@ public class TwilioTests
             Link = "https://example.com/reset-password?token=12345"
         };
 
+        var configuration = Services.GetRequiredService<IConfiguration>();
+
+        // dotnet user-secrets set "Email:RecipientAddress" "<Recipient Address>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        // dotnet user-secrets set "Email:RecipientName" "<Recipient Name>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        var recipientAddress = configuration.GetValue<string>("Email:RecipientAddress");
+        recipientAddress.Should().NotBeNullOrEmpty();
+
+        var recipientName = configuration.GetValue<string>("Email:RecipientName");
+        recipientName.Should().NotBeNullOrEmpty();
+
         var recipients = EmailBuilder.Create()
-            .To("SendPasswordResetTest@mailinator.com", "Send Grid")
+            .To(recipientAddress, recipientName)
             .BuildRecipients();
 
         recipients.Should().NotBeNull();
         recipients.To.Should().NotBeEmpty();
-        recipients.To[0].Address.Should().Be("SendPasswordResetTest@mailinator.com");
+        recipients.To[0].Address.Should().Be(recipientAddress);
 
         var result = await templateService.Send(TemplateNames.ResetPasswordEmail, emailModel, recipients);
 
@@ -70,13 +80,23 @@ public class TwilioTests
             Link = "https://example.com/reset-password?token=12345"
         };
 
+        var configuration = Services.GetRequiredService<IConfiguration>();
+
+        // dotnet user-secrets set "Email:RecipientAddress" "<Recipient Address>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        // dotnet user-secrets set "Email:RecipientName" "<Recipient Name>" --id "5b92be6b-0be6-43cb-a944-709792dbba38"
+        var recipientAddress = configuration.GetValue<string>("Email:RecipientAddress");
+        recipientAddress.Should().NotBeNullOrEmpty();
+
+        var recipientName = configuration.GetValue<string>("Email:RecipientName");
+        recipientName.Should().NotBeNullOrEmpty();
+
         var recipients = EmailBuilder.Create()
-            .Bcc("SendPasswordResetTest@mailinator.com", "Send Grid")
+            .Bcc(recipientAddress, recipientName)
             .BuildRecipients();
 
         recipients.Should().NotBeNull();
         recipients.Bcc.Should().NotBeEmpty();
-        recipients.Bcc[0].Address.Should().Be("SendPasswordResetTest@mailinator.com");
+        recipients.Bcc[0].Address.Should().Be(recipientAddress);
 
         var result = await templateService.Send(TemplateNames.ResetPasswordEmail, emailModel, recipients);
 

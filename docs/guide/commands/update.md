@@ -5,7 +5,7 @@ description: Command to update an entire entity identified by a specific key usi
 
 # Update Command
 
-The `EntityUpdateCommand<TKey, TUpdateModel, TReadModel>` represents a command to update an entire entity identified by a specific key using the provided update model. Unlike patch operations that modify specific fields, update commands replace the complete entity data while preserving its identity.
+The `EntityUpdateCommand<TKey, TUpdateModel, TReadModel>` represents a command to update an entire entity identified by a specific key using the provided update model. It replaces the complete entity data while preserving its identity.
 
 ## Overview
 
@@ -64,6 +64,8 @@ The Arbiter framework provides built-in handlers for different data access patte
 ```csharp
 EntityUpdateCommandHandler<TContext, TEntity, TKey, TUpdateModel, TReadModel>
 ```
+
+The Entity Framework handler applies registered [entity modifiers](../handlers/entityModifiers.md) before saving. It uses the `Updated` operation, or `Created` when an upsert inserts a new entity.
 
 ### MongoDB Handler
 

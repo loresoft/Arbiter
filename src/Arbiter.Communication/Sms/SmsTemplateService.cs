@@ -9,12 +9,19 @@ namespace Arbiter.Communication.Sms;
 /// Provides functionality for sending template SMS messages by applying models to templates and delivering the result to recipients.
 /// </summary>
 /// <remarks>
+/// <para>
 /// This service supports loading SMS templates from embedded resources, applying model data, and sending SMS messages using the configured delivery service.
+/// </para>
+/// <para>
+/// The <see cref="SmsConfiguration"/> is read from the options monitor on each send, so a configuration reload
+/// changes the sender number of the next message.
+/// </para>
 /// </remarks>
 public partial class SmsTemplateService : ISmsTemplateService
 {
     private readonly ILogger<SmsTemplateService> _logger;
-    private readonly IOptions<SmsConfiguration> _options;
+    private readonly IOptionsMonitor<SmsConfiguration> _options;
+    private readonly string _optionsName;
     private readonly ITemplateService _templateService;
     private readonly ISmsDeliveryService _deliveryService;
 
@@ -22,17 +29,23 @@ public partial class SmsTemplateService : ISmsTemplateService
     /// Initializes a new instance of the <see cref="SmsTemplateService"/> class.
     /// </summary>
     /// <param name="logger">The logger for diagnostic and error messages.</param>
-    /// <param name="options">The SMS configuration options containing sender and template configuration.</param>
+    /// <param name="options">The monitor of the SMS configuration options containing sender and template configuration.</param>
     /// <param name="templateService">The template service for applying models to templates.</param>
     /// <param name="deliveryService">The service responsible for delivering SMS messages.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="SmsConfiguration"/> options to use, such as the key of keyed SMS services;
+    /// <see langword="null"/> for the default options.
+    /// </param>
     public SmsTemplateService(
         ILogger<SmsTemplateService> logger,
-        IOptions<SmsConfiguration> options,
+        IOptionsMonitor<SmsConfiguration> options,
         ITemplateService templateService,
-        ISmsDeliveryService deliveryService)
+        ISmsDeliveryService deliveryService,
+        string? optionsName = null)
     {
         _logger = logger;
         _options = options;
+        _optionsName = optionsName ?? Options.DefaultName;
         _templateService = templateService;
         _deliveryService = deliveryService;
     }
@@ -70,7 +83,7 @@ public partial class SmsTemplateService : ISmsTemplateService
                 return SmsResult.Fail($"Could not find template '{templateName}'");
             }
 
-            return await Send(template, model, recipient, sender, cancellationToken)
+            return await SendTemplate(templateName, template, model, recipient, sender, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -94,20 +107,31 @@ public partial class SmsTemplateService : ISmsTemplateService
     /// including success status, message, and any exception details.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="model"/> is null.</exception>
-    public async Task<SmsResult> Send<TModel>(
+    public Task<SmsResult> Send<TModel>(
         SmsTemplate template,
         TModel model,
         string recipient,
         string? sender = null,
         CancellationToken cancellationToken = default)
     {
+        return SendTemplate(null, template, model, recipient, sender, cancellationToken);
+    }
+
+    private async Task<SmsResult> SendTemplate<TModel>(
+        string? templateName,
+        SmsTemplate template,
+        TModel model,
+        string recipient,
+        string? sender,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(model);
 
-        var options = _options.Value;
+        var options = _options.Get(_optionsName);
 
         try
         {
-            var message = _templateService.ApplyTemplate(template.Message, model);
+            var message = _templateService.ApplyTemplate(templateName, template.Message, model);
             sender ??= options.SenderNumber;
 
             if (string.IsNullOrEmpty(sender))

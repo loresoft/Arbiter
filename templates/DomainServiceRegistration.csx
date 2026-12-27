@@ -77,7 +77,16 @@ private void GenerateRegister(string readModel, string createModel, string updat
     var entityNamespace = Entity.EntityNamespace;
     var entityClass = Entity.EntityClass.ToSafeName();
 
-    var keyType = TemplateOptions.Parameters["keyType"];
+    // use the entity's primary key type when it is a known key type, otherwise the configured default
+    var keyProperty = Entity.Properties.FirstOrDefault(p => p.IsPrimaryKey == true);
+    var keyType = keyProperty?.SystemType switch
+    {
+        Type t when t == typeof(long) => "long",
+        Type t when t == typeof(int) => "int",
+        Type t when t == typeof(Guid) => "Guid",
+        Type t when t == typeof(string) => "string",
+        _ => TemplateOptions.Parameters["keyType"]
+    };
 
     CodeBuilder.AppendLine($"[RegisterServices]");
     CodeBuilder.AppendLine($"public static void Register(IServiceCollection services)");

@@ -1,14 +1,16 @@
 
+using Arbiter.CommandQuery;
 using Arbiter.CommandQuery.Endpoints;
+using Arbiter.OpenTelemetry.Server;
+using Arbiter.Server;
 
 using AspNetCore.SecurityKey;
 
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.Extensions.Options;
 
 using Scalar.AspNetCore;
-
-using Serilog;
-using Serilog.Events;
 
 using Tracker.WebService.Services;
 
@@ -20,17 +22,8 @@ public static class Program
 
     public static int Main(string[] args)
     {
-        Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Debug()
-            .MinimumLevel.Override("Microsoft", LogEventLevel.Information)
-            .Enrich.FromLogContext()
-            .WriteTo.Console(outputTemplate: OutputTemplate)
-            .CreateBootstrapLogger();
-
         try
         {
-            Log.Information("Starting web host");
-
             WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
             ConfigureLogging(builder);
@@ -45,40 +38,15 @@ public static class Program
         }
         catch (Exception ex)
         {
-            Log.Fatal(ex, "Host terminated unexpectedly");
+            Console.Error.WriteLine($"Host terminated unexpectedly: {ex.Message}");
+            Console.Error.WriteLine(ex.ToString());
             return 1;
-        }
-        finally
-        {
-            Log.CloseAndFlush();
         }
     }
 
     private static void ConfigureLogging(WebApplicationBuilder builder)
     {
-        string logDirectory = GetLoggingPath();
-
-        builder.Host
-            .UseSerilog((context, services, configuration) => configuration
-                .ReadFrom.Configuration(context.Configuration)
-                .ReadFrom.Services(services)
-                .MinimumLevel.Debug()
-                .MinimumLevel.Override("Microsoft", LogEventLevel.Information)
-                .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
-                .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Debug)
-                .Enrich.FromLogContext()
-                .Filter.ByExcluding(logEvent => logEvent.Exception is OperationCanceledException)
-                .WriteTo.Console(outputTemplate: OutputTemplate)
-                .WriteTo.File(
-                    path: $"{logDirectory}/log.txt",
-                    outputTemplate: OutputTemplate,
-                    shared: true,
-                    flushToDiskInterval: TimeSpan.FromSeconds(1),
-                    rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: 10
-                )
-            );
-        ;
+        builder.AddOpenTelemetry(options => options.BuildVersion = ThisAssembly.FileVersion);
     }
 
     private static void ConfigureServices(WebApplicationBuilder builder)
@@ -97,7 +65,7 @@ public static class Program
             .AddSecurityKey();
 
         services
-            .AddProblemDetails()
+            .AddProblemDetails(ProblemDetailsExtensions.Configure)
             .AddHttpContextAccessor();
 
         services
@@ -107,52 +75,58 @@ public static class Program
             .AddMemoryCache();
 
         services
-            .AddOpenApi(options => options
-                .AddDocumentTransformer<SecurityKeyDocumentTransformer>()
-            );
+            .AddOpenApi();
 
         services
-            .AddEndpointRoutes();
-
-        services
-            .ConfigureHttpJsonOptions(options => options.SerializerOptions.AddDomainOptions());
-
-        services
-            .AddResponseCompression(options =>
+            .AddEndpointRoutes()
+            .AddDiagnosticRoutes(options =>
             {
-                options.EnableForHttps = true;
-                options.Providers.Add<BrotliCompressionProvider>();
-                options.Providers.Add<GzipCompressionProvider>();
+                // sample application opts in to the sensitive diagnostics routes
+                options.ConfigurationEnabled = true;
+                options.ConfigurationReloadEnabled = true;
+                options.CacheClearEnabled = true;
+                options.AuthorizationPolicy = SecurityKeyAuthenticationDefaults.AuthenticationScheme;
+
+                // don't echo the security key header from the claims-check route
+                options.Redaction.RedactHeader("X-API-KEY");
             });
+
+        services
+            .ConfigureHttpJsonOptions(options => options.SerializerOptions.AddDomainOptions())
+            .AddSingleton(sp => sp.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions);
+
+        services
+            .AddResponseCompression(options => options.EnableForHttps = true);
+
+        services
+            .AddEnvironmentOptions();
+
     }
 
     private static void ConfigureMiddleware(WebApplication app)
     {
+        app.UseExceptionHandler();
+        app.UseStatusCodePages();
+
         if (!app.Environment.IsDevelopment())
         {
             app.UseHsts();
             app.UseResponseCompression();
         }
 
-        app.UseRequestLogging(config => config.IncludeRequestBody = true);
+        app.UseRequestLogging(config => config.IncludeRequestBody = RequestBodyLogging.Always);
 
-        app.UseExceptionHandler();
-        app.UseStatusCodePages();
 
         app.UseHttpsRedirection();
+
+        app.UseAuthentication();
+        app.UseAuthorization();
+
+        app.UseClaimLogging();
 
         app.MapOpenApi();
         app.MapScalarApiReference();
 
         app.MapEndpointRoutes().RequireAuthorization();
-    }
-
-    private static string GetLoggingPath()
-    {
-        // azure home directory
-        var homeDirectory = Environment.GetEnvironmentVariable("HOME") ?? ".";
-        var logDirectory = Path.Combine(homeDirectory, "LogFiles");
-
-        return Path.GetFullPath(logDirectory);
     }
 }

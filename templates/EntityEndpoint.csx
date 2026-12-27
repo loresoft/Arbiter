@@ -30,6 +30,7 @@ public string WriteCode()
     CodeBuilder.Clear();
 
     CodeBuilder.AppendLine("using Arbiter.CommandQuery.Endpoints;");
+    CodeBuilder.AppendLine("using Arbiter.Server;");
 
     if (!string.IsNullOrEmpty(modelNamespace))
         CodeBuilder.AppendLine().AppendLine($"using {modelNamespace};");

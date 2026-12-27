@@ -1,10 +1,11 @@
+using Arbiter.CommandQuery.Models;
 using Arbiter.CommandQuery.Queries;
 
 using MessagePack;
 
 namespace Arbiter.CommandQuery.Tests;
 
-public class MessagePackSerializationTests
+public partial class MessagePackSerializationTests
 {
     [Test]
     public void EntityFilterRoundTripSerialization()
@@ -24,6 +25,30 @@ public class MessagePackSerializationTests
         // Assert
         deserialized.Should().NotBeNull();
         deserialized.Name.Should().Be(filter.Name);
+        deserialized.Operator.Should().Be(filter.Operator);
+        deserialized.Value.Should().Be(filter.Value);
+    }
+
+    [Test]
+    public void EntityFilterWithKeyRoundTripSerialization()
+    {
+        // Arrange - create a filter for a keyed value
+        var filter = new EntityFilter
+        {
+            Name = "Attributes",
+            Key = "Status",
+            Operator = FilterOperators.Equal,
+            Value = "Active"
+        };
+
+        // Act - serialize and deserialize
+        var bytes = MessagePackSerializer.Serialize(filter, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        deserialized.Name.Should().Be(filter.Name);
+        deserialized.Key.Should().Be(filter.Key);
         deserialized.Operator.Should().Be(filter.Operator);
         deserialized.Value.Should().Be(filter.Value);
     }
@@ -551,6 +576,69 @@ public class MessagePackSerializationTests
     }
 
     [Test]
+    public void ContractlessModelRoundTripSerialization()
+    {
+        // Arrange - a model without MessagePack attributes
+        var model = new ContractlessModel
+        {
+            Id = 42,
+            Name = "Contractless",
+            Tags = ["one", "two"],
+        };
+
+        // Act
+        var bytes = MessagePackSerializer.Serialize(model, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<ContractlessModel>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        deserialized.Id.Should().Be(42);
+        deserialized.Name.Should().Be("Contractless");
+        deserialized.Tags.Should().BeEquivalentTo(["one", "two"]);
+    }
+
+    [Test]
+    public void AbstractMemberPreservesRuntimeTypeRoundTripSerialization()
+    {
+        // Arrange - an abstract typed member holding a derived instance
+        var circle = new CircleShape { Name = "circle", Radius = 2.5 };
+        var model = new ShapeContainer { Shape = circle };
+
+        // Act
+        var bytes = MessagePackSerializer.Serialize(model, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<ShapeContainer>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        var shape = deserialized.Shape.Should().BeOfType<CircleShape>().Subject;
+        shape.Name.Should().Be("circle");
+        shape.Radius.Should().Be(2.5);
+    }
+
+    [Test]
+    public void EntityFilterWithComplexObjectValueRoundTripSerialization()
+    {
+        // Arrange - an object value whose runtime type is a POCO
+        var value = new ContractlessModel { Id = 7, Name = "Nested" };
+        var filter = new EntityFilter
+        {
+            Name = "Model",
+            Operator = FilterOperators.Equal,
+            Value = value,
+        };
+
+        // Act
+        var bytes = MessagePackSerializer.Serialize(filter, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        var model = deserialized.Value.Should().BeOfType<ContractlessModel>().Subject;
+        model.Id.Should().Be(7);
+        model.Name.Should().Be("Nested");
+    }
+
+    [Test]
     public void EntityPagedResultEmptyRoundTripSerialization()
     {
         // Arrange - create an empty paged result
@@ -593,12 +681,298 @@ public class MessagePackSerializationTests
         deserialized.ContinuationToken.Should().BeNull();
     }
 
+    [Test]
+    public void ProblemDetailsBasicRoundTripSerialization()
+    {
+        // Arrange - create a basic problem details
+        var problemDetails = new ProblemDetails
+        {
+            Type = "https://example.com/problems/validation-error",
+            Title = "Validation Error",
+            Status = 400,
+            Detail = "One or more validation errors occurred.",
+            Instance = "/api/entities/123"
+        };
+
+        // Act - serialize and deserialize
+        var bytes = MessagePackSerializer.Serialize(problemDetails, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<ProblemDetails>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        deserialized.Type.Should().Be(problemDetails.Type);
+        deserialized.Title.Should().Be(problemDetails.Title);
+        deserialized.Status.Should().Be(problemDetails.Status);
+        deserialized.Detail.Should().Be(problemDetails.Detail);
+        deserialized.Instance.Should().Be(problemDetails.Instance);
+    }
+
+    [Test]
+    public void ProblemDetailsWithErrorsRoundTripSerialization()
+    {
+        // Arrange - create problem details with validation errors
+        var problemDetails = new ProblemDetails
+        {
+            Type = "https://example.com/problems/validation-error",
+            Title = "Validation Error",
+            Status = 400,
+            Detail = "One or more validation errors occurred.",
+            Errors = new Dictionary<string, string[]>
+            {
+                ["Name"] = ["The Name field is required.", "The Name field must be at least 3 characters."],
+                ["Email"] = ["The Email field is not a valid e-mail address."],
+                ["Age"] = ["The Age field must be between 0 and 120."]
+            }
+        };
+
+        // Act - serialize and deserialize
+        var bytes = MessagePackSerializer.Serialize(problemDetails, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<ProblemDetails>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        deserialized.Type.Should().Be(problemDetails.Type);
+        deserialized.Title.Should().Be(problemDetails.Title);
+        deserialized.Status.Should().Be(problemDetails.Status);
+        deserialized.Detail.Should().Be(problemDetails.Detail);
+        deserialized.Errors.Should().NotBeNull();
+        deserialized.Errors.Should().HaveCount(3);
+        deserialized.Errors["Name"].Should().HaveCount(2);
+        deserialized.Errors["Name"][0].Should().Be("The Name field is required.");
+        deserialized.Errors["Name"][1].Should().Be("The Name field must be at least 3 characters.");
+        deserialized.Errors["Email"].Should().HaveCount(1);
+        deserialized.Errors["Email"][0].Should().Be("The Email field is not a valid e-mail address.");
+        deserialized.Errors["Age"].Should().HaveCount(1);
+        deserialized.Errors["Age"][0].Should().Be("The Age field must be between 0 and 120.");
+    }
+
+    [Test]
+    public void ProblemDetailsWithNullPropertiesRoundTripSerialization()
+    {
+        // Arrange - create problem details with null optional properties
+        var problemDetails = new ProblemDetails
+        {
+            Type = null,
+            Title = "Error",
+            Status = null,
+            Detail = null,
+            Instance = null
+        };
+
+        // Act - serialize and deserialize
+        var bytes = MessagePackSerializer.Serialize(problemDetails, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<ProblemDetails>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        deserialized.Type.Should().BeNull();
+        deserialized.Title.Should().Be("Error");
+        deserialized.Status.Should().BeNull();
+        deserialized.Detail.Should().BeNull();
+        deserialized.Instance.Should().BeNull();
+    }
+
+    [Test]
+    public void ProblemDetailsCompleteRoundTripSerialization()
+    {
+        // Arrange - create a complete problem details with all properties
+        var problemDetails = new ProblemDetails
+        {
+            Type = "https://example.com/problems/complex-error",
+            Title = "Complex Error",
+            Status = 422,
+            Detail = "The request could not be processed due to multiple issues.",
+            Instance = "/api/orders/456",
+            Errors = new Dictionary<string, string[]>
+            {
+                ["Items"] = ["At least one item is required."],
+                ["ShippingAddress"] = ["Invalid postal code.", "State is required."]
+            }
+        };
+
+        // Act - serialize and deserialize
+        var bytes = MessagePackSerializer.Serialize(problemDetails, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<ProblemDetails>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        deserialized.Type.Should().Be(problemDetails.Type);
+        deserialized.Title.Should().Be(problemDetails.Title);
+        deserialized.Status.Should().Be(problemDetails.Status);
+        deserialized.Detail.Should().Be(problemDetails.Detail);
+        deserialized.Instance.Should().Be(problemDetails.Instance);
+        deserialized.Errors.Should().HaveCount(2);
+        deserialized.Errors["Items"].Should().HaveCount(1);
+        deserialized.Errors["ShippingAddress"].Should().HaveCount(2);
+    }
+
+    [Test]
+    public void ProblemDetailsEmptyRoundTripSerialization()
+    {
+        // Arrange - create an empty problem details
+        var problemDetails = new ProblemDetails();
+
+        // Act - serialize and deserialize
+        var bytes = MessagePackSerializer.Serialize(problemDetails, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<ProblemDetails>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        // Assert
+        deserialized.Should().NotBeNull();
+        deserialized.Type.Should().BeNull();
+        deserialized.Title.Should().BeNull();
+        deserialized.Status.Should().BeNull();
+        deserialized.Detail.Should().BeNull();
+        deserialized.Instance.Should().BeNull();
+        deserialized.Errors.Should().BeNull();
+    }
+
+    [Test]
+    public void EntityFilterLegacyValueFormatIsNotCompatible()
+    {
+        // EntityFilter { Name = "Status", Operator = Equal, Value = "Active" } as written by Arbiter v6.15.1
+        // (MessagePack v3) with LZ4 compression disabled. v6 wrote object values as a [typeName, value] pair,
+        // v7 writes them in the MessagePack typeless format and does not recognize the v6 pair. The pair is
+        // read as a plain object array instead of failing, v7 is not wire compatible with v6.
+        byte[] v6Payload =
+        [
+            0x86, 0xa4, 0x4e, 0x61, 0x6d, 0x65, 0xa6, 0x53, 0x74, 0x61, 0x74, 0x75, 0x73, 0xa3, 0x4b, 0x65,
+            0x79, 0xc0, 0xa5, 0x56, 0x61, 0x6c, 0x75, 0x65, 0x92, 0xd9, 0x25, 0x53, 0x79, 0x73, 0x74, 0x65,
+            0x6d, 0x2e, 0x53, 0x74, 0x72, 0x69, 0x6e, 0x67, 0x2c, 0x20, 0x53, 0x79, 0x73, 0x74, 0x65, 0x6d,
+            0x2e, 0x50, 0x72, 0x69, 0x76, 0x61, 0x74, 0x65, 0x2e, 0x43, 0x6f, 0x72, 0x65, 0x4c, 0x69, 0x62,
+            0xa6, 0x41, 0x63, 0x74, 0x69, 0x76, 0x65, 0xa8, 0x4f, 0x70, 0x65, 0x72, 0x61, 0x74, 0x6f, 0x72,
+            0x00, 0xa5, 0x4c, 0x6f, 0x67, 0x69, 0x63, 0xc0, 0xa7, 0x46, 0x69, 0x6c, 0x74, 0x65, 0x72, 0x73,
+            0xc0,
+        ];
+
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(v6Payload, MessagePackDefaults.DefaultSerializerOptions);
+
+        // members with a declared type still read
+        deserialized.Should().NotBeNull();
+        deserialized.Name.Should().Be("Status");
+        deserialized.Operator.Should().Be(FilterOperators.Equal);
+
+        // the object value does not, it comes back as the raw v6 [typeName, value] pair
+        deserialized.Value.Should().NotBe("Active");
+        var pair = deserialized.Value.Should().BeOfType<object[]>().Subject;
+        pair.Should().Equal("System.String, System.Private.CoreLib", "Active");
+
+        // and the v7 format for the same filter differs from the v6 payload
+        var v7Payload = MessagePackSerializer.Serialize(
+            new EntityFilter { Name = "Status", Operator = FilterOperators.Equal, Value = "Active" },
+            MessagePackDefaults.DefaultSerializerOptions);
+
+        v7Payload.Should().NotEqual(v6Payload);
+    }
+
+    [Test]
+    public void EntityFilterLocalDateTimeValueKeepsKindAndClockTime()
+    {
+        // A DateTime in an object slot, such as EntityFilter.Value, keeps its Kind and clock time.
+        // v6 converted a Local value to UTC. A reader in another time zone now sees the same clock time,
+        // which is a different instant than the writer meant.
+        var local = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Local);
+        var filter = new EntityFilter { Name = "Created", Operator = FilterOperators.GreaterThanOrEqual, Value = local };
+
+        var bytes = MessagePackSerializer.Serialize(filter, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        var value = deserialized.Value.Should().BeOfType<DateTime>().Subject;
+        value.Kind.Should().Be(DateTimeKind.Local);
+        value.Ticks.Should().Be(local.Ticks);
+    }
+
+    [Test]
+    public void EntityFilterUnspecifiedDateTimeValueKeepsKindAndClockTime()
+    {
+        var unspecified = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Unspecified);
+        var filter = new EntityFilter { Name = "Created", Operator = FilterOperators.GreaterThanOrEqual, Value = unspecified };
+
+        var bytes = MessagePackSerializer.Serialize(filter, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        var value = deserialized.Value.Should().BeOfType<DateTime>().Subject;
+        value.Kind.Should().Be(DateTimeKind.Unspecified);
+        value.Ticks.Should().Be(unspecified.Ticks);
+    }
+
+    [Test]
+    public void EntityFilterUtcDateTimeValueRoundTrips()
+    {
+        var utc = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc);
+        var filter = new EntityFilter { Name = "Created", Operator = FilterOperators.GreaterThanOrEqual, Value = utc };
+
+        var bytes = MessagePackSerializer.Serialize(filter, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<EntityFilter>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        var value = deserialized.Value.Should().BeOfType<DateTime>().Subject;
+        value.Kind.Should().Be(DateTimeKind.Utc);
+        value.Ticks.Should().Be(utc.Ticks);
+    }
+
+    [Test]
+    public void TypedLocalDateTimeMemberKeepsKindAndInstant()
+    {
+        // A DateTime member with a declared type uses the .NET optimized format (DateTime.ToBinary), a Local value keeps its
+        // Kind and instant: a reader in another time zone gets the same instant in its own local time. This differs from a
+        // DateTime in an object slot, which keeps the clock time, see EntityFilterLocalDateTimeValueKeepsKindAndClockTime.
+        var local = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Local);
+        var model = new DateTimeModel { Date = local };
+
+        var bytes = MessagePackSerializer.Serialize(model, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<DateTimeModel>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        deserialized.Date.Kind.Should().Be(DateTimeKind.Local);
+        deserialized.Date.ToUniversalTime().Should().Be(local.ToUniversalTime());
+    }
+
+    [Test]
+    public void TypedUnspecifiedDateTimeMemberKeepsKindAndClockTime()
+    {
+        var unspecified = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Unspecified);
+        var model = new DateTimeModel { Date = unspecified };
+
+        var bytes = MessagePackSerializer.Serialize(model, MessagePackDefaults.DefaultSerializerOptions);
+        var deserialized = MessagePackSerializer.Deserialize<DateTimeModel>(bytes, MessagePackDefaults.DefaultSerializerOptions);
+
+        deserialized.Date.Kind.Should().Be(DateTimeKind.Unspecified);
+        deserialized.Date.Ticks.Should().Be(unspecified.Ticks);
+    }
+
+    [MessagePackObject(true)]
+    public partial class DateTimeModel
+    {
+        public DateTime Date { get; set; }
+    }
+
     // Helper class for testing complex type serialization
     [MessagePackObject(keyAsPropertyName: true, AllowPrivate = true)]
-    internal class TestModel
+    internal partial class TestModel
     {
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string Status { get; set; } = string.Empty;
+    }
+
+    // Helper classes without MessagePack attributes for testing contractless serialization
+    public class ContractlessModel
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public List<string>? Tags { get; set; }
+    }
+
+    public abstract class ShapeBase
+    {
+        public string? Name { get; set; }
+    }
+
+    public class CircleShape : ShapeBase
+    {
+        public double Radius { get; set; }
+    }
+
+    public class ShapeContainer
+    {
+        public ShapeBase? Shape { get; set; }
     }
 }

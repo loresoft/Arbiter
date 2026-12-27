@@ -17,7 +17,6 @@ This package extends the core Arbiter.CommandQuery functionality by providing re
 - **RESTful API Endpoints**: Standard HTTP methods for CRUD operations
 - **Pagination Support**: Built-in support for paged queries
 - **CSV Export**: Export functionality for entity data
-- **JSON Patch Support**: Partial updates using JSON Patch
 - **Exception Handling**: JSON-formatted error responses
 
 ## Controller Base Classes
@@ -66,7 +65,6 @@ Extends query functionality with full CRUD operations:
 - **POST /api/[controller]** - Create new entity
 - **POST /api/[controller]/{id}** - Upsert (create or update) entity
 - **PUT /api/[controller]/{id}** - Update existing entity
-- **PATCH /api/[controller]/{id}** - Partial update using JSON Patch
 - **DELETE /api/[controller]/{id}** - Delete entity
 
 ```csharp
@@ -145,30 +143,46 @@ GET  /api/product/export?encodedQuery=...&fileName=products.csv
 
 ## Middleware Components
 
-### JsonExceptionMiddleware
+### Problem Details
 
-Provides centralized exception handling with JSON-formatted error responses:
+Exceptions are returned as RFC 7807 Problem Details by the ASP.NET Core exception handler, customized by `ProblemDetailsExtensions` from the **Arbiter.Server** package (`Arbiter.Server` namespace), which this package references:
 
 ```csharp
-public void Configure(IApplicationBuilder app)
-{
-    app.UseMiddleware<JsonExceptionMiddleware>();
-    // Other middleware...
-}
+using Arbiter.Server;
+
+// return exceptions as problem details; DomainException status codes and errors are read from Exception.Data
+builder.Services.AddProblemDetails(ProblemDetailsExtensions.Configure);
+
+var app = builder.Build();
+
+app.UseExceptionHandler();
+// Other middleware...
 ```
 
 Features:
 
 - Converts exceptions to RFC 7807 Problem Details format
 - Includes trace IDs for debugging
-- Hides sensitive information in production
-- Handles `DomainException` with custom status codes
+- Includes exception details only in the Development environment by default; set `ProblemDetailsExceptionOptions.IncludeExceptionDetails` to `Always` or `Never` to change that
+- Maps `ValidationException` to 400 with its validation errors
+- Maps any other exception by the status code and validation errors stored in its `Exception.Data`, under the `ProblemDetailsExtensions.StatusCodeDataKey` and `ErrorsDataKey` keys; an exception without a status code returns 500
+- Handles `DomainException` with no registration, because it stores its `StatusCode` and `Errors` in `Exception.Data`
+
+Set the status code of any other exception the same way:
+
+```csharp
+throw new KeyNotFoundException("Item not found")
+{
+    Data = { [ProblemDetailsExtensions.StatusCodeDataKey] = StatusCodes.Status404NotFound },
+};
+```
 
 ### BaseAddressResolver
 
 Resolves base addresses for API endpoints with multiple fallback options:
 
 ```csharp
+services.AddEnvironmentOptions();
 services.AddScoped<IBaseAddressResolver, BaseAddressResolver>();
 ```
 
@@ -176,7 +190,13 @@ Resolution order:
 
 1. Blazor NavigationManager (if available)
 2. HTTP context (current request)
-3. Configuration ("BaseAddress" key)
+3. `EnvironmentOptions.BaseAddress` for the default `BaseAddress` key, or configuration for a custom key
+
+`EnvironmentOptions` is registered by `AddCommandQuery` or `AddEnvironmentOptions`. It is bound from the root `BaseAddress` configuration key and can be overridden in code:
+
+```csharp
+services.AddEnvironmentOptions(options => options.BaseAddress = "https://tracker.example.com/");
+```
 
 ## HTTP Status Codes
 
@@ -186,17 +206,6 @@ The controllers follow standard HTTP status code conventions:
 - **400 Bad Request** - Validation errors
 - **404 Not Found** - Entity not found (handled by underlying queries)
 - **500 Internal Server Error** - Server errors
-
-## JSON Patch Support
-
-The `PATCH` endpoints support JSON Patch operations for partial updates:
-
-```json
-[
-  { "op": "replace", "path": "/name", "value": "New Product Name" },
-  { "op": "remove", "path": "/description" }
-]
-```
 
 ## Query Parameters
 
@@ -223,8 +232,8 @@ Pagination parameters:
 The package requires:
 
 - **Arbiter.CommandQuery** - Core CQRS functionality
+- **Arbiter.Server** - Exception middleware, problem details and request logging
 - **Microsoft.AspNetCore.App** - ASP.NET Core framework
-- **SystemTextJsonPatch** - JSON Patch support (for PATCH operations)
 
 ## Configuration
 
@@ -234,7 +243,9 @@ Add the controllers to your dependency injection:
 public void ConfigureServices(IServiceCollection services)
 {
     services.AddControllers();
+    services.AddEnvironmentOptions();
     services.AddScoped<IBaseAddressResolver, BaseAddressResolver>();
+    services.AddProblemDetails(ProblemDetailsExtensions.Configure);
     
     // Add your specific controllers
     services.AddScoped<ProductController>();
@@ -246,5 +257,5 @@ public void ConfigureServices(IServiceCollection services)
 1. **Generic Type Parameters**: Use meaningful model types for better API documentation
 2. **Authorization**: Add authorization attributes to controllers as needed
 3. **Validation**: Implement validation in your command/query handlers
-4. **Error Handling**: Use the provided JsonExceptionMiddleware for consistent error responses
+4. **Error Handling**: Use `UseExceptionHandler` with `ProblemDetailsExtensions` for consistent problem details error responses
 5. **Export Models**: Ensure export models implement `ISupportWriter<T>` for CSV functionality

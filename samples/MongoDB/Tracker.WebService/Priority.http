@@ -100,20 +100,6 @@ Content-Type: application/json
 }
 
 
-### Patch Entity
-PATCH {{baseAddress}}/api/Priority/681a7a45b6717f656bee700a
-X-API-KEY: {{apiKey}}
-Accept: application/json
-Content-Type: application/json
-
-[
-  {
-    "op": "replace",
-    "path": "/Description",
-    "value": "Patch {{$timestamp}}"
-  }
-]
-
 ### Delete Entity
 DELETE {{baseAddress}}/api/Priority/681a7a45b6717f656bee700a
 X-API-KEY: {{apiKey}}

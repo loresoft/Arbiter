@@ -1,9 +1,11 @@
 using Arbiter.CommandQuery;
 
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Arbiter.Dispatcher.Server;
 
@@ -17,13 +19,33 @@ public static class DispatcherServiceExtensions
     /// </summary>
     /// <param name="services">The service collection to add services to.</param>
     /// <returns>The service collection for chaining.</returns>
+    /// <remarks>
+    /// <para>
+    /// Adds the MessagePack content type to <see cref="ResponseCompressionOptions.MimeTypes"/>, keeping the default and
+    /// configured types, so MessagePack responses are compressed when the application uses the response compression
+    /// middleware (<c>AddResponseCompression</c> and <c>UseResponseCompression</c>). To opt out, add
+    /// <see cref="MessagePackDefaults.MessagePackContentType"/> to <see cref="ResponseCompressionOptions.ExcludedMimeTypes"/>.
+    /// </para>
+    /// <para>
+    /// The endpoint returns <see cref="Arbiter.CommandQuery.Options.EnvironmentOptions.ApplicationVersion"/> in the
+    /// <see cref="DispatcherConstants.ServerVersionHeader"/> header of every response, so a WebAssembly client can detect
+    /// that a new version of the application was deployed. Call <c>AddEnvironmentOptions</c> (or <c>AddCommandQuery</c>)
+    /// to bind the version from configuration; otherwise it defaults to the informational version of the entry assembly.
+    /// </para>
+    /// </remarks>
     public static IServiceCollection AddDispatcherService(this IServiceCollection services)
     {
+        // DispatcherEndpoint reads the application version from EnvironmentOptions
+        services.AddOptions();
+
         // Register the DispatcherService itself
         services.TryAddSingleton<DispatcherEndpoint>();
 
         // MessagePack Serializer Options Registration
         services.AddMessagePackOptions();
+
+        // Compress MessagePack responses when the application uses the response compression middleware
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<ResponseCompressionOptions>, DispatcherResponseCompressionSetup>());
 
         return services;
     }

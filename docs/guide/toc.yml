@@ -5,6 +5,8 @@ items:
     href: patterns.md
   - name: Mediation
     href: mediation.md
+  - name: Background Queue
+    href: queue.md
   - name: Command Query
     href: commandQuery.md
 
@@ -38,8 +40,6 @@ items:
         href: commands/create.md
       - name: Delete Command
         href: commands/delete.md
-      - name: Patch Command
-        href: commands/patch.md
       - name: Update Command
         href: commands/update.md
       - name: Base Command
@@ -49,6 +49,8 @@ items:
     items:
       - name: Entity Framework Core
         href: handlers/entityFramework.md
+      - name: Entity Modifiers
+        href: handlers/entityModifiers.md
       - name: Mongo DB
         href: handlers/mongo.md
 
@@ -67,12 +69,40 @@ items:
       - name: Base Behaviors
         href: behaviors/abstracts.md
 
+  - name: Dispatcher
+    items:
+      - name: Overview
+        href: dispatcher/overview.md
+      - name: Server
+        href: dispatcher/server.md
+      - name: Client
+        href: dispatcher/client.md
+      - name: State Management
+        href: dispatcher/state.md
+
+  - name: Components
+    items:
+      - name: Overview
+        href: components/overview.md
+      - name: View Page
+        href: components/view.md
+      - name: Edit Page
+        href: components/edit.md
+      - name: List Pages
+        href: components/list.md
+      - name: Services
+        href: components/services.md
+      - name: Extensions
+        href: components/extensions.md
+
   - name: Communication
     items:
       - name: Communication Overview
         href: communication/overview.md
       - name: Azure Communication Services
         href: communication/azure.md
+      - name: Microsoft Graph
+        href: communication/graph.md
       - name: Twilio and SendGrid
         href: communication/twilio.md
       - name: Template Best Practices

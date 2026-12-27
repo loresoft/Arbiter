@@ -1,0 +1,73 @@
+.arbiter-update-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0.125rem 0.4375rem;
+    border: 1px solid var(--arbiter-update-pill-border, #ffe69c);
+    border-radius: 0.375rem;
+    background-color: var(--arbiter-update-pill-background, #fff3cd);
+    box-shadow: 0 0.125rem 0.25rem rgb(0 0 0 / 0.075);
+    color: var(--arbiter-update-pill-color, #664d03);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.125rem;
+    white-space: nowrap;
+    vertical-align: middle;
+    cursor: pointer;
+    transition: background-color 150ms ease-in-out;
+    animation: arbiter-update-pill-enter 200ms ease-out;
+}
+
+.arbiter-update-pill-icon-only {
+    padding: 0.125rem;
+}
+
+.arbiter-update-pill:hover {
+    background-color: var(--arbiter-update-pill-hover-background, #ffe69c);
+}
+
+.arbiter-update-pill:active {
+    background-color: var(--arbiter-update-pill-active-background, #ffc107);
+}
+
+.arbiter-update-pill:focus-visible {
+    outline: 2px solid var(--arbiter-update-pill-accent, #664d03);
+    outline-offset: 2px;
+}
+
+.arbiter-update-pill-icon {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    color: var(--arbiter-update-pill-accent, #664d03);
+}
+
+.arbiter-update-pill-message {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@keyframes arbiter-update-pill-enter {
+    from {
+        opacity: 0;
+        transform: translateY(-0.25rem);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .arbiter-update-pill {
+        animation: none;
+        transition: none;
+    }
+}

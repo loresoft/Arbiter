@@ -122,6 +122,179 @@ public override string? GetCacheTag() => $"Products Category:{CategoryId}";
 public string? GetCacheTag() => $"Products Category:{CategoryId}";
 ```
 
+### Multiple Cache Tags
+
+`ICacheExpire` exposes `GetCacheTags()` for commands that need to expire more than one tag for a single change. The default implementation returns the single value from `GetCacheTag()`, so existing implementations continue to work without modification. Override `GetCacheTags()` to invalidate multiple tags at once:
+
+```csharp
+public record MoveProductCommand : PrincipalCommandBase<ProductReadModel>, ICacheExpire
+{
+    public MoveProductCommand(ClaimsPrincipal principal, int fromCategoryId, int toCategoryId)
+        : base(principal)
+    {
+        FromCategoryId = fromCategoryId;
+        ToCategoryId = toCategoryId;
+    }
+
+    public int FromCategoryId { get; }
+
+    public int ToCategoryId { get; }
+
+    public string? GetCacheKey() => null;
+
+    public string? GetCacheTag() => $"Products Category:{FromCategoryId}";
+
+    // expire both the source and destination category tags
+    public override IEnumerable<string> GetCacheTags() =>
+    [
+        $"Products Category:{FromCategoryId}",
+        $"Products Category:{ToCategoryId}",
+    ];
+}
+```
+
+### Distributed Cache Expiration over Azure Service Bus
+
+When the same application is hosted across multiple processes (for example, a load-balanced web farm or several independent services), each process keeps its own local `HybridCache` tier. The `Arbiter.Messaging.ServiceBus` package provides an opt-in feature that publishes cache expiration messages to a Service Bus topic so every subscribed process expires the matching entries.
+
+The feature is built on top of the local `HybridCacheExpireBehavior`:
+
+- The publisher behavior (`ServiceBusCacheExpireBehavior`) expires the local cache first, then publishes a lightweight `CacheExpireMessage` (cache key, tags, and a per-process `SourceId`) to the configured topic.
+- The subscriber processor (`CacheExpireProcessor`) receives messages from a topic subscription and expires the matching key and tags from its own local cache. Messages originating from the same process are skipped using the `SourceId`, since that process already expired its cache locally.
+
+The topic and subscription must be declared in the `AddServiceBus` configuration so the initializer provisions them and registers a sender for the topic:
+
+```csharp
+services.AddServiceBus(
+    serviceName: "Default",
+    nameOrConnectionString: "ServiceBus",
+    configureBus: bus => bus.AddTopic("cache-expire", "app-instance"));
+```
+
+Three extension methods opt in to the feature:
+
+```csharp
+// Publisher only: expire local cache and publish expiration messages
+services.AddServiceBusCacheExpirePublisher("cache-expire");
+
+// Subscriber only: receive expiration messages and expire local cache
+services.AddServiceBusCacheExpireSubscriber(
+    serviceName: "Default",
+    topicName: "cache-expire",
+    subscriptionName: "app-instance");
+
+// Both publisher and subscriber
+services.AddServiceBusCacheExpire(
+    serviceName: "Default",
+    topicName: "cache-expire",
+    subscriptionName: "app-instance");
+```
+
+Each process should use a unique topic subscription so it receives its own copy of every expiration message. The per-process `SourceId` defaults to a unique value, but can be set explicitly through the optional `configureOptions` delegate:
+
+```csharp
+services.AddServiceBusCacheExpire(
+    serviceName: "Default",
+    topicName: "cache-expire",
+    subscriptionName: "app-instance",
+    configureOptions: options => options.SourceId = Environment.MachineName);
+```
+
+To keep the subscription name unique per process or per environment without changing the declared name, set `ServiceBusOptions.SubscriptionSuffix`. The suffix is appended to subscription names as `<subscription>-<suffix>` when subscriptions are provisioned and when processors are created. It is independent of `NameSuffix`, which applies only to queue and topic names:
+
+```csharp
+services.AddServiceBus(
+    serviceName: "Default",
+    nameOrConnectionString: "ServiceBus",
+    configureBus: bus => bus.AddTopic("cache-expire", "app-instance"),
+    configureOptions: options => options
+        .WithNameSuffix("dev")                          // topic becomes "cache-expire-dev"
+        .WithSubscriptionSuffix(Environment.MachineName)); // subscription becomes "app-instance-<machine>"
+```
+
+To suffix queue and topic names with the current environment, use `WithEnvironmentSuffix()`. It resolves the lower case environment name from `EnvironmentOptions`, which `AddServiceBus` registers. The root `EnvironmentName` configuration key takes precedence, falling back to `IHostEnvironment`:
+
+```csharp
+services.AddServiceBus(
+    serviceName: "Default",
+    nameOrConnectionString: "ServiceBus",
+    configureBus: bus => bus.AddTopic("cache-expire", "app-instance"),
+    configureOptions: options => options
+        .WithEnvironmentSuffix()                        // topic becomes "cache-expire-production"
+        .WithSubscriptionSuffix(Environment.MachineName));
+```
+
+> [!NOTE]
+> Distributed expiration complements, and does not replace, the shared distributed cache tier (such as Redis). It is most useful for expiring the fast local L1 cache in each process when data changes elsewhere.
+
+### Distributed Cache Expiration over Azure Web PubSub
+
+The `Arbiter.Messaging.WebPubSub` package provides the same distributed expiration feature over Azure Web PubSub. Unlike Service Bus, Web PubSub hubs and groups are ephemeral, so no per-process subscription has to be provisioned or cleaned up.
+
+- The publisher behavior (`WebPubSubCacheExpireBehavior`) expires the local cache first, then delegates a `CacheExpireMessage` to `CacheExpirePublisher`, which derives from the reusable `WebPubSubPublisherBase` and publishes to the configured hub group.
+- The subscriber processor (`CacheExpireProcessor`) connects to the hub as a hosted service, joins the group, and expires the matching key and tags from its own local cache. Messages stamped with the same `SourceId` are skipped.
+
+The hub and group are declared in the `AddWebPubSub` configuration so a service client is registered for the hub:
+
+```csharp
+services.AddWebPubSub(
+    serviceName: "Default",
+    nameOrConnectionString: "WebPubSub",
+    configureHubs: hubs => hubs.AddHub("cacheExpire", "app-instance"));
+```
+
+The same three registration methods are available:
+
+```csharp
+// Publisher only: expire local cache and publish expiration messages
+services.AddWebPubSubCacheExpirePublisher(
+    serviceName: "Default",
+    hubName: "cacheExpire",
+    groupName: "app-instance");
+
+// Subscriber only: receive expiration messages and expire local cache
+services.AddWebPubSubCacheExpireSubscriber(
+    serviceName: "Default",
+    hubName: "cacheExpire",
+    groupName: "app-instance");
+
+// Both publisher and subscriber
+services.AddWebPubSubCacheExpire(
+    serviceName: "Default",
+    hubName: "cacheExpire",
+    groupName: "app-instance");
+```
+
+Use `WebPubSubOptions.HubSuffix` to scope hub names per environment and `WebPubSubOptions.GroupSuffix` to scope group names per process:
+
+```csharp
+services.AddWebPubSub(
+    serviceName: "Default",
+    nameOrConnectionString: "WebPubSub",
+    configureHubs: hubs => hubs.AddHub("cacheExpire", "app-instance"),
+    configureOptions: options => options
+        .WithHubSuffix("dev")                       // hub becomes "cacheExpire_dev"
+        .WithGroupSuffix(Environment.MachineName)); // group becomes "app-instance-<machine>"
+```
+
+To suffix hub names with the current environment, use `WithEnvironmentSuffix()`. It resolves the lower case environment name from `EnvironmentOptions`, which `AddWebPubSub` registers. The root `EnvironmentName` configuration key takes precedence, falling back to `IHostEnvironment`:
+
+```csharp
+services.AddWebPubSub(
+    serviceName: "Default",
+    nameOrConnectionString: "WebPubSub",
+    configureHubs: hubs => hubs.AddHub("cacheExpire", "app-instance"),
+    configureOptions: options => options
+        .WithEnvironmentSuffix()                    // hub becomes "cacheExpire_production"
+        .WithGroupSuffix(Environment.MachineName));
+```
+
+> [!NOTE]
+> Hub names must match `^[A-Za-z][A-Za-z0-9_`,.[\]]{0,127}$`, so the hub suffix is appended with an underscore. Group names have no such restriction and use a hyphen.
+
+> [!WARNING]
+> Web PubSub does not persist messages. Expiration messages published while a subscriber is disconnected are never delivered, so a disconnected process can keep a stale local cache entry until its normal expiration elapses. Use Service Bus when guaranteed delivery is required.
+
 ## Configuration Options
 
 ### Hybrid Cache Configuration

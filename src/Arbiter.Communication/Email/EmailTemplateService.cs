@@ -1,4 +1,3 @@
-using Arbiter.Communication.Extensions;
 using Arbiter.Communication.Template;
 
 using Microsoft.Extensions.Logging;
@@ -10,30 +9,45 @@ namespace Arbiter.Communication.Email;
 /// Provides functionality for sending template emails by applying models to templates and delivering the result to recipients.
 /// </summary>
 /// <remarks>
+/// <para>
 /// This service supports loading templates from embedded resources, applying model data, and sending emails using the configured delivery service.
+/// </para>
+/// <para>
+/// The <see cref="EmailConfiguration"/> is read from the options monitor on each send, so a configuration reload
+/// changes the sender and subject prefix of the next email.
+/// </para>
 /// </remarks>
 public partial class EmailTemplateService : IEmailTemplateService
 {
+    private readonly IOptionsMonitor<EmailConfiguration> _options;
+    private readonly string _optionsName;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="EmailTemplateService"/> class.
     /// </summary>
     /// <param name="logger">The logger for diagnostic and error messages.</param>
-    /// <param name="options">The email options containing sender and template configuration.</param>
+    /// <param name="options">The monitor of the email options containing sender and template configuration.</param>
     /// <param name="templateService">The template service for applying models to templates.</param>
     /// <param name="deliveryService">The service responsible for delivering emails.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="EmailConfiguration"/> options to use, such as the key of keyed email services;
+    /// <see langword="null"/> for the default options.
+    /// </param>
     /// <exception cref="ArgumentNullException">
     /// Thrown if <paramref name="logger"/>, <paramref name="options"/>, <paramref name="templateService"/>, or <paramref name="deliveryService"/> is <see langword="null"/>.
     /// </exception>
     public EmailTemplateService(
         ILogger<EmailTemplateService> logger,
-        IOptions<EmailConfiguration> options,
+        IOptionsMonitor<EmailConfiguration> options,
         ITemplateService templateService,
-        IEmailDeliveryService deliveryService)
+        IEmailDeliveryService deliveryService,
+        string? optionsName = null)
     {
         Logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        Options = options ?? throw new ArgumentNullException(nameof(options));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
         TemplateService = templateService ?? throw new ArgumentNullException(nameof(templateService));
         DeliveryService = deliveryService ?? throw new ArgumentNullException(nameof(deliveryService));
+        _optionsName = optionsName ?? Microsoft.Extensions.Options.Options.DefaultName;
     }
 
     /// <summary>
@@ -42,9 +56,13 @@ public partial class EmailTemplateService : IEmailTemplateService
     protected ILogger Logger { get; }
 
     /// <summary>
-    /// Gets the email configuration options.
+    /// Gets the current email configuration options.
     /// </summary>
-    protected IOptions<EmailConfiguration> Options { get; }
+    /// <value>
+    /// The named <see cref="EmailConfiguration"/>, read from the options monitor on each access so a configuration
+    /// reload is applied. Read it once per operation to use consistent values.
+    /// </value>
+    protected EmailConfiguration Options => _options.Get(_optionsName);
 
     /// <summary>
     /// Gets the template service for applying models to templates.
@@ -90,7 +108,7 @@ public partial class EmailTemplateService : IEmailTemplateService
                 return EmailResult.Fail($"Could not find template '{templateName}'");
             }
 
-            return await Send(emailTemplate, emailModel, recipients, senders, cancellationToken).ConfigureAwait(false);
+            return await SendTemplate(templateName, emailTemplate, emailModel, recipients, senders, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -114,31 +132,49 @@ public partial class EmailTemplateService : IEmailTemplateService
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown if <paramref name="emailModel"/> is <see langword="null"/>.</exception>
     /// <exception cref="Exception">Thrown if an error occurs during template application or email sending.</exception>
-    public async Task<EmailResult> Send<TModel>(
+    public Task<EmailResult> Send<TModel>(
         EmailTemplate emailTemplate,
         TModel emailModel,
         EmailRecipients recipients,
         EmailSenders? senders = null,
         CancellationToken cancellationToken = default)
     {
+        return SendTemplate(null, emailTemplate, emailModel, recipients, senders, cancellationToken);
+    }
+
+    private async Task<EmailResult> SendTemplate<TModel>(
+        string? templateName,
+        EmailTemplate emailTemplate,
+        TModel emailModel,
+        EmailRecipients recipients,
+        EmailSenders? senders,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(emailModel);
 
         try
         {
-            var subject = TemplateService.ApplyTemplate(emailTemplate.Subject, emailModel);
-            var htmlBody = TemplateService.ApplyTemplate(emailTemplate.HtmlBody, emailModel);
-            var textBody = TemplateService.ApplyTemplate(emailTemplate.TextBody, emailModel);
+            var subjectName = GetCacheName(templateName, nameof(EmailTemplate.Subject));
+            var htmlBodyName = GetCacheName(templateName, nameof(EmailTemplate.HtmlBody));
+            var textBodyName = GetCacheName(templateName, nameof(EmailTemplate.TextBody));
 
-            var fromName = Options.Value.FromName;
-            var fromEmail = Options.Value.FromAddress;
+            var subject = TemplateService.ApplyTemplate(subjectName, emailTemplate.Subject, emailModel);
+            var htmlBody = TemplateService.ApplyTemplate(htmlBodyName, emailTemplate.HtmlBody, emailModel);
+            var textBody = TemplateService.ApplyTemplate(textBodyName, emailTemplate.TextBody, emailModel);
 
-            var localSenders = senders ?? new EmailSenders(new EmailAddress(fromEmail, fromName));
+            // read once, a configuration reload must not mix values within one email
+            var options = Options;
 
-            if (localSenders.From.Address.IsNullOrWhiteSpace())
+            var localSenders = senders ?? new EmailSenders(new EmailAddress(options.FromAddress, options.FromName));
+
+            if (string.IsNullOrWhiteSpace(localSenders.From.Address))
             {
                 LogFromAddressNotConfigured(Logger);
                 return EmailResult.Fail("From address is not configured.");
             }
+
+            if (!string.IsNullOrEmpty(options.SubjectPrefix))
+                subject = $"{options.SubjectPrefix} {subject}";
 
             var content = new EmailContent(subject, htmlBody, textBody);
             var message = new EmailMessage(localSenders, recipients, content);
@@ -151,6 +187,9 @@ public partial class EmailTemplateService : IEmailTemplateService
             throw;
         }
     }
+
+    private static string? GetCacheName(string? templateName, string part)
+        => string.IsNullOrEmpty(templateName) ? null : $"{templateName}:{part}";
 
     [LoggerMessage(LogLevel.Error, "Could not find email template: {templateName}")]
     private static partial void LogTemplateNotFound(ILogger logger, string templateName);

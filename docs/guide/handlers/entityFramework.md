@@ -5,18 +5,7 @@ description: Comprehensive CQRS implementation for Entity Framework Core with bu
 
 # Entity Framework Core Handlers
 
-The Entity Framework Core handlers pr#### Update Entity (Version 2.0 - with built-in upsert)
-
-```csharp
-var updateModel = new ProductUpdateModel 
-{ 
-    Name = "Gaming Laptop", 
-    Price = 1299.99m 
-};
-
-var command = new EntityUpdateCommand<int, ProductUpdateModel, ProductReadModel>(principal, productId, updateModel);
-var product = await mediator.Send(command); // Will create if not found, update if exists
-```rehensive CQRS (Command Query Responsibility Segregation) implementation for Entity Framework Core, enabling you to perform standardized CRUD operations with built-in support for caching, auditing, validation, and security.
+The Entity Framework Core handlers provide a comprehensive CQRS (Command Query Responsibility Segregation) implementation for Entity Framework Core, enabling you to perform standardized CRUD operations with built-in support for caching, auditing, validation, and security.
 
 ## Overview
 
@@ -32,7 +21,6 @@ This package provides pre-built handlers that implement the standard entity oper
 
 - **`EntityCreateCommandHandler`** - Create new entities with automatic audit tracking
 - **`EntityUpdateCommandHandler`** - Update existing entities with built-in upsert logic (Version 2.0)
-- **`EntityPatchCommandHandler`** - Apply partial updates using JSON patch documents
 - **`EntityDeleteCommandHandler`** - Delete entities with soft delete support
 
 ## Installation
@@ -98,7 +86,6 @@ services.AddEntityCommands<TrackerContext, Product, int, ProductReadModel, Produ
 services.AddEntityCreateCommand<TrackerContext, Product, int, ProductReadModel, ProductCreateModel>();
 services.AddEntityUpdateCommand<TrackerContext, Product, int, ProductReadModel, ProductUpdateModel>();
 services.AddEntityDeleteCommand<TrackerContext, Product, int, ProductReadModel>();
-services.AddEntityPatchCommand<TrackerContext, Product, int, ProductReadModel>();
 ```
 
 ## Entity Requirements
@@ -159,6 +146,25 @@ public class Product : IHaveIdentifier<int>, IHaveTenant<int>
     // ... other properties
 }
 ```
+
+#### Optimistic Concurrency
+
+Give the entity a `long RowVersion` property configured as a concurrency token, and have the update model implement `ITrackConcurrency` (`EntityUpdateModel` does):
+
+```csharp
+public class Product : IHaveIdentifier<int>
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public long RowVersion { get; set; }
+}
+
+builder.Property(t => t.RowVersion)
+    .HasConversion<byte[]>()
+    .IsRowVersion();
+```
+
+When `EntityUpdateCommandHandler` updates an existing entity, it checks the update model's `RowVersion` against the stored row. If the row was changed or deleted after the caller loaded it, the handler throws a `DomainException` with status code 409 (Conflict) and the original `DbUpdateConcurrencyException` as the inner exception. Send back the `RowVersion` from the read model you loaded; a `RowVersion` of `0` skips the check.
 
 ## Model Classes
 
@@ -290,16 +296,6 @@ var command = new EntityUpsertCommand<int, ProductUpdateModel, ProductReadModel>
 var product = await mediator.Send(command);
 ```
 
-#### Patch Entity
-
-```csharp
-var patchDocument = new JsonPatchDocument();
-patchDocument.Replace("/price", 999.99m);
-
-var command = new EntityPatchCommand<int, ProductReadModel>(principal, productId, patchDocument);
-var patchedProduct = await mediator.Send(command);
-```
-
 #### Delete Entity
 
 ```csharp
@@ -337,6 +333,18 @@ The Entity Framework handlers automatically integrate with various pipeline beha
 
 ## Advanced Configuration
 
+### Entity Modifiers
+
+Use entity modifiers to apply reusable logic to an entity, such as adding related entities, inside the command handlers before changes are saved. This avoids replacing the generic handlers.
+
+```csharp
+// Register the query pipeline and an entity modifier
+services.AddQueryPipeline();
+services.AddScoped<IEntityModifier<Product>, ProductSlugModifier>();
+```
+
+See [Entity Modifiers](entityModifiers.md) for details.
+
 ### Custom Behaviors
 
 ```csharp
@@ -365,7 +373,7 @@ The handlers provide consistent error handling:
 
 - **Entity Not Found**: Returns `null` for queries, throws for commands requiring existing entities
 - **Validation Errors**: Throws `ValidationException` with detailed error information
-- **Concurrency Conflicts**: Throws `DbUpdateConcurrencyException` for concurrent modifications
+- **Concurrency Conflicts**: Throws `DomainException` with status code 409 (Conflict) when a row was changed or deleted after it was loaded; see [Optimistic Concurrency](#optimistic-concurrency)
 - **Domain Exceptions**: Propagates custom `DomainException` instances
 
 ## Performance Considerations

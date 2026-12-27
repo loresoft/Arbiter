@@ -16,7 +16,6 @@ This API reference provides comprehensive documentation for the Arbiter library 
 ### Core Libraries
 
 - **Arbiter.Mediation** - Lightweight mediator pattern implementation with request/response handling, notifications, and pipeline behaviors
-- **Arbiter.Mediation.OpenTelemetry** - OpenTelemetry tracing and metrics support for mediation operations
 
 ### Command Query Libraries
 
@@ -25,11 +24,13 @@ This API reference provides comprehensive documentation for the Arbiter library 
 - **Arbiter.CommandQuery.MongoDB** - MongoDB-specific handlers for document database operations
 - **Arbiter.CommandQuery.Endpoints** - Minimal API endpoints for exposing commands and queries via HTTP
 - **Arbiter.CommandQuery.Mvc** - ASP.NET Core MVC controllers for traditional web API development
+- **Arbiter.Server** - ASP.NET Core middleware, endpoint routing, diagnostics and problem details with no dependency beyond the ASP.NET Core shared framework
 
 ### Communication Libraries
 
 - **Arbiter.Communication** - Message templating and delivery abstraction for email and SMS services
 - **Arbiter.Communication.Azure** - Integration with Azure Communication Services
+- **Arbiter.Communication.Graph** - Integration with Microsoft Graph email delivery
 - **Arbiter.Communication.Twilio** - Integration with SendGrid email and Twilio SMS services
 
 ## Key Features

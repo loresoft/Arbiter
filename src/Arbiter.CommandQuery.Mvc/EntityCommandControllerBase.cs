@@ -8,12 +8,10 @@ using Arbiter.Mediation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
-using SystemTextJsonPatch;
-
 namespace Arbiter.CommandQuery.Mvc;
 
 /// <summary>
-/// Provides a base class for API controllers that handle entity commands, including create, update, delete, and patch operations.
+/// Provides a base class for API controllers that handle entity commands, including create, update, and delete operations.
 /// </summary>
 /// <typeparam name="TKey">The type of the key used to identify entities.</typeparam>
 /// <typeparam name="TListModel">The type of the list model returned for queries.</typeparam>
@@ -22,7 +20,7 @@ namespace Arbiter.CommandQuery.Mvc;
 /// <typeparam name="TUpdateModel">The type of the model used to update existing entities.</typeparam>
 /// <remarks>
 /// This class simplifies the implementation of controllers in a CQRS (Command Query Responsibility Segregation) pattern
-/// by providing common command operations such as create, update, delete, and patch for entities.
+/// by providing common command operations such as create, update, and delete for entities.
 /// </remarks>
 [Produces(MediaTypeNames.Application.Json)]
 public abstract class EntityCommandControllerBase<TKey, TListModel, TReadModel, TCreateModel, TUpdateModel>
@@ -91,26 +89,6 @@ public abstract class EntityCommandControllerBase<TKey, TListModel, TReadModel, 
     }
 
     /// <summary>
-    /// Applies a JSON patch to an existing entity.
-    /// </summary>
-    /// <param name="id">The identifier of the entity to patch.</param>
-    /// <param name="jsonPatch">The JSON patch document containing the changes to apply.</param>
-    /// <param name="cancellationToken">The cancellation token for the request.</param>
-    /// <returns>The read model for the patched entity.</returns>
-    [HttpPatch("{id}")]
-    [Consumes(MediaTypeNames.Application.Json)]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(ValidationProblemDetails))]
-    [ProducesResponseType(StatusCodes.Status500InternalServerError, Type = typeof(ProblemDetails))]
-    public virtual async Task<ActionResult<TReadModel?>> Patch(
-        [FromRoute] TKey id,
-        [FromBody] JsonPatchDocument jsonPatch,
-        CancellationToken cancellationToken = default)
-    {
-        return await PatchCommand(id, jsonPatch, cancellationToken);
-    }
-
-    /// <summary>
     /// Deletes an entity by its identifier.
     /// </summary>
     /// <param name="id">The identifier of the entity to delete.</param>
@@ -160,19 +138,6 @@ public abstract class EntityCommandControllerBase<TKey, TListModel, TReadModel, 
     protected virtual async Task<TReadModel?> UpdateCommand(TKey id, TUpdateModel updateModel, CancellationToken cancellationToken = default)
     {
         var command = new EntityUpdateCommand<TKey, TUpdateModel, TReadModel>(User, id, updateModel);
-        return await Mediator.Send(command, cancellationToken);
-    }
-
-    /// <summary>
-    /// Executes a command to apply a JSON patch to an existing entity.
-    /// </summary>
-    /// <param name="id">The identifier of the entity to patch.</param>
-    /// <param name="jsonPatch">The JSON patch document containing the changes to apply.</param>
-    /// <param name="cancellationToken">The cancellation token for the request.</param>
-    /// <returns>The read model for the patched entity.</returns>
-    protected virtual async Task<TReadModel?> PatchCommand(TKey id, JsonPatchDocument jsonPatch, CancellationToken cancellationToken = default)
-    {
-        var command = new EntityPatchCommand<TKey, TReadModel>(User, id, jsonPatch);
         return await Mediator.Send(command, cancellationToken);
     }
 

@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-
 using Arbiter.CommandQuery.Definitions;
 
 using MessagePack;
@@ -22,6 +19,8 @@ public partial class StatusReadModel
     public bool IsActive { get; set; }
 
     #endregion
+
+    public int TaskCount { get; set; }
 
     public override string ToString()
         => Name;

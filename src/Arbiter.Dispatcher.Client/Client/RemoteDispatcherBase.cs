@@ -4,9 +4,9 @@ using System.Net;
 using System.Net.Http.Headers;
 
 using Arbiter.CommandQuery.Definitions;
-using Arbiter.CommandQuery.Extensions;
 using Arbiter.CommandQuery.Models;
 using Arbiter.Mediation;
+using Arbiter.Services.Extensions;
 
 using Microsoft.Extensions.Caching.Hybrid;
 
@@ -136,6 +136,9 @@ public abstract class RemoteDispatcherBase : IDispatcher
         httpRequest.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
         httpRequest.Headers.Add(DispatcherConstants.RequestTypeHeader, requestName);
 
+        // cookie authentication returns 401 or 403 for a script request, instead of a redirect to the login page
+        httpRequest.Headers.Add(DispatcherConstants.RequestedWithHeader, DispatcherConstants.RequestedWithValue);
+
         // Send request and start reading response headers immediately
         using var httpResponse = await HttpClient
             .SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
@@ -205,11 +208,13 @@ public abstract class RemoteDispatcherBase : IDispatcher
         if (HybridCache is null || request is not ICacheExpire cacheRequest)
             return;
 
-        var cacheTag = cacheRequest.GetCacheTag();
-        if (string.IsNullOrEmpty(cacheTag))
-            return;
+        var cacheKey = cacheRequest.GetCacheKey();
+        if (!string.IsNullOrEmpty(cacheKey))
+            await HybridCache.RemoveAsync(cacheKey, cancellationToken).ConfigureAwait(false);
 
-        await HybridCache.RemoveByTagAsync(cacheTag, cancellationToken).ConfigureAwait(false);
+        var cacheTag = cacheRequest.GetCacheTag();
+        if (!string.IsNullOrEmpty(cacheTag))
+            await HybridCache.RemoveByTagAsync(cacheTag, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

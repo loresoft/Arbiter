@@ -1,74 +1,50 @@
+using Arbiter.CommandQuery;
 using Arbiter.CommandQuery.Endpoints;
+using Arbiter.Server;
 using Arbiter.Dispatcher.Server;
-using Arbiter.Mediation.OpenTelemetry;
+using Arbiter.OpenTelemetry.Server;
 
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Identity.Web;
 
-using OpenTelemetry;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Trace;
-
 using Tracker.Extensions;
-using Tracker.Options;
 using Tracker.Web.Components;
 
-namespace Tracker;
+namespace Tracker.Web;
 
 public static class Program
 {
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
-        WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-        ConfigureLogging(builder);
-        ConfigureServices(builder);
-
-        var app = builder.Build();
-        ConfigureMiddleware(app);
-
-        app.Run();
-    }
-
-    private static void ConfigureLogging(WebApplicationBuilder builder)
-    {
-        builder.Logging.AddOpenTelemetry(logging =>
+        try
         {
-            logging.IncludeFormattedMessage = true;
-            logging.IncludeScopes = true;
-        });
+            var builder = WebApplication.CreateBuilder(args);
 
-        builder.Services.AddOpenTelemetry()
-            .WithMetrics(metrics =>
-                metrics
-                    .AddAspNetCoreInstrumentation()
-                    .AddHttpClientInstrumentation()
-                    .AddRuntimeInstrumentation()
-                    .AddSqlClientInstrumentation()
-                    .AddMediatorInstrumentation()
-            )
-            .WithTracing(tracing =>
-                tracing
-                    .AddSource(builder.Environment.ApplicationName)
-                    .AddAspNetCoreInstrumentation()
-                    .AddHttpClientInstrumentation()
-                    .AddSqlClientInstrumentation()
-                    .AddMediatorInstrumentation()
-            );
+            ConfigureLogging(builder);
+            ConfigureServices(builder);
 
-        var useOtlpExporter = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
-        if (useOtlpExporter)
-        {
-            builder.Services
-                .AddOpenTelemetry()
-                .UseOtlpExporter();
+            var app = builder.Build();
+            ConfigureMiddleware(app);
+
+            app.Run();
+
+            return 0;
         }
-
-        builder.Services.AddMediatorDiagnostics();
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Host terminated unexpectedly: {ex.Message}");
+            Console.Error.WriteLine(ex.ToString());
+            return 1;
+        }
     }
 
-    private static void ConfigureServices(WebApplicationBuilder builder)
+    private static void ConfigureLogging(IHostApplicationBuilder builder)
+    {
+        builder.AddOpenTelemetry(options => options.BuildVersion = ThisAssembly.FileVersion);
+    }
+
+    private static void ConfigureServices(IHostApplicationBuilder builder)
     {
         var services = builder.Services;
         var configuration = builder.Configuration;
@@ -97,8 +73,10 @@ public static class Program
 
         services
             .AddTrackerShared()
+            .AddTrackerClient("Server");
+
+        builder
             .AddTrackerCore()
-            .AddTrackerClient("Server")
             .AddTrackerWeb();
 
         services
@@ -109,15 +87,10 @@ public static class Program
             .ConfigureHttpJsonOptions(options => options.SerializerOptions.AddDomainOptions());
 
         services
-            .AddResponseCompression(options =>
-            {
-                options.EnableForHttps = true;
-                options.Providers.Add<BrotliCompressionProvider>();
-                options.Providers.Add<GzipCompressionProvider>();
-                options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["image/svg+xml"]);
-            });
+            .AddResponseCompression(options => options.EnableForHttps = true);
 
-        services.Configure<EnvironmentOptions>(options => options.EnvironmentName = builder.Environment.EnvironmentName);
+        services
+            .AddEnvironmentOptions();
 
         // change authentication cookie name
         services
@@ -130,11 +103,7 @@ public static class Program
 
     private static void ConfigureMiddleware(WebApplication app)
     {
-        if (app.Environment.IsDevelopment())
-        {
-            app.UseWebAssemblyDebugging();
-        }
-        else
+        if (!app.Environment.IsDevelopment())
         {
             app.UseHsts();
             app.UseExceptionHandler("/Error");
@@ -143,7 +112,7 @@ public static class Program
 
         app.UseRequestLogging(config =>
         {
-            config.IncludeRequestBody = true;
+            config.IncludeRequestBody = RequestBodyLogging.Always;
             config.IgnorePath("/_framework/**");
             config.IgnorePath("/_content/**");
         });
@@ -160,6 +129,7 @@ public static class Program
             .AddAdditionalAssemblies(typeof(Client.Routes).Assembly);
 
         app.MapEndpointRoutes();
+        app.MapEndpointRoutes(prefix: "/", serviceKey: Endpoints.AuthenticationEndpoint.ServiceKey);
 
         app.MapDispatcherService().RequireAuthorization();
 

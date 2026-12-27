@@ -1,13 +1,15 @@
 using Arbiter.CommandQuery.Behaviors;
 using Arbiter.CommandQuery.Commands;
 using Arbiter.CommandQuery.Definitions;
-using Arbiter.CommandQuery.Extensions;
-using Arbiter.CommandQuery.Mapping;
+using Arbiter.CommandQuery.Options;
 using Arbiter.CommandQuery.Queries;
 using Arbiter.CommandQuery.Services;
+using Arbiter.Mapping;
+using Arbiter.Services.Extensions;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Arbiter.CommandQuery;
 
@@ -23,17 +25,79 @@ public static class CommandQueryExtensions
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
     /// <remarks>
     /// This method registers the core command query services including the mediator,
-    /// principal reader, mapper, and tenant resolver.
+    /// principal reader, mapper, tenant resolver, and <see cref="EnvironmentOptions"/> bound from configuration.
     /// </remarks>
     public static IServiceCollection AddCommandQuery(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddMediator();
+        services.AddEnvironmentOptions();
 
         services.TryAddSingleton<IPrincipalReader, PrincipalReader>();
         services.TryAddSingleton<IMapper, ServiceProviderMapper>();
         services.TryAddSingleton(typeof(ITenantResolver<>), typeof(TenantResolver<>));
+
+        return services;
+    }
+
+    /// <summary>
+    /// Adds <see cref="EnvironmentOptions"/> bound from <see cref="Microsoft.Extensions.Configuration.IConfiguration"/> to the service collection.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
+    /// <param name="configure">
+    /// An optional delegate used to configure the <see cref="EnvironmentOptions"/>. The delegate runs as a post-configure
+    /// action, so any values it sets override configured values regardless of registration order.
+    /// </param>
+    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
+    /// <remarks>
+    /// <para>
+    /// The options are bound from the root of <see cref="Microsoft.Extensions.Configuration.IConfiguration"/>, so each
+    /// property of <see cref="EnvironmentOptions"/> is set as a top level key in <c>appsettings.json</c>
+    /// (for Blazor WebAssembly, <c>wwwroot/appsettings.json</c>). Values from other configuration sources, such as
+    /// environment variables, are bound the same way.
+    /// </para>
+    /// <para>
+    /// When an <see cref="Microsoft.Extensions.Hosting.IHostEnvironment"/> is registered, <see cref="EnvironmentOptions.EnvironmentName"/>
+    /// defaults to <see cref="Microsoft.Extensions.Hosting.IHostEnvironment.EnvironmentName"/>. An explicit <c>EnvironmentName</c>
+    /// configuration value or the <paramref name="configure"/> delegate overrides this default.
+    /// </para>
+    /// <para>
+    /// <see cref="EnvironmentOptions.ApplicationVersion"/> defaults to the informational version of the entry assembly. An explicit
+    /// <c>ApplicationVersion</c> configuration value or the <paramref name="configure"/> delegate overrides this default.
+    /// </para>
+    /// <para>
+    /// This method can be called multiple times; the configuration binding is only registered once.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <para>Configure the options in <c>appsettings.json</c>:</para>
+    /// <code language="json">
+    /// {
+    ///   "ApplicationName": "Tracker",
+    ///   "CompanyName": "LoreSoft",
+    ///   "ProjectName": "Arbiter",
+    ///   "EnvironmentName": "Production",
+    ///   "BaseAddress": "https://tracker.example.com/",
+    ///   "DefaultCacheTime": "00:10:00"
+    /// }
+    /// </code>
+    /// <para>Register the options, optionally overriding configured values in code:</para>
+    /// <code language="csharp">
+    /// builder.Services.AddEnvironmentOptions(options => options.EnvironmentName = "Staging");
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddEnvironmentOptions(this IServiceCollection services, Action<EnvironmentOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddOptions();
+
+        // register the binding once and run the delegate as post-configure, so it overrides configuration in any call order
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<EnvironmentOptions>, EnvironmentOptionsSetup>());
+
+        if (configure != null)
+            services.PostConfigure(configure);
 
         return services;
     }
@@ -75,29 +139,94 @@ public static class CommandQueryExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(HybridCacheQueryBehavior<,>));
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(HybridCacheExpireBehavior<,>));
+        services.AddEntityHybridCacheQueryBehavior();
+        services.AddEntityHybridCacheExpireBehavior();
 
         return services;
     }
 
     /// <summary>
-    /// Adds MessagePack options to the service collection.
+    /// Adds the hybrid cache query behavior to the service collection.
     /// </summary>
     /// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
-    /// <param name="configure">An optional action to configure the MessagePack serializer options.</param>
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
-    /// <seealso cref="MessagePackDefaults"/>
-    public static IServiceCollection AddMessagePackOptions(this IServiceCollection services, Action<MessagePack.MessagePackSerializerOptions>? configure = null)
+    public static IServiceCollection AddEntityHybridCacheQueryBehavior(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // Configure MessagePack options
-        var options = MessagePackDefaults.DefaultSerializerOptions;
-        configure?.Invoke(options);
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(HybridCacheQueryBehavior<,>));
 
-        // MessagePack Serializer Options Registration
-        services.TryAddSingleton(options);
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the hybrid cache expiration behavior to the service collection.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
+    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
+    public static IServiceCollection AddEntityHybridCacheExpireBehavior(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(HybridCacheExpireBehavior<,>));
+
+        return services;
+    }
+
+
+    /// <summary>
+    /// Adds MessagePack options to the service collection.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
+    /// <param name="configure">
+    /// An optional function that receives <see cref="MessagePackDefaults.DefaultSerializerOptions"/> and returns the options to register.
+    /// MessagePack options are immutable, use a <see langword="with"/> expression to return a modified copy.
+    /// </param>
+    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
+    /// <remarks>
+    /// <para>
+    /// Without <paramref name="configure"/>, the default options are registered only when no options are registered yet.
+    /// With <paramref name="configure"/>, the returned options replace any registered options, so the call can be made before or
+    /// after methods that register the defaults, such as <c>AddDispatcherService</c> or <c>AddMessagePackDispatcher</c>.
+    /// </para>
+    /// <para>
+    /// The client and server must use compatible options, both ends of the dispatcher read and write with the same settings.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// // raise the size limit for buffered stream reads
+    /// services.AddMessagePackOptions(options => options with { MaxBufferedMessageSize = 128 * 1024 * 1024 });
+    ///
+    /// // put a custom formatter factory ahead of the default chain
+    /// services.AddMessagePackOptions(options => options with
+    /// {
+    ///     Resolver = new MessagePackFormatterResolver(
+    ///         MessagePackFormatterFactory.Combine(new MyFormatterFactory(), MessagePackDefaults.DefaultFormatterFactory))
+    ///     {
+    ///         ValidateNullableAnnotations = false,
+    ///         ValidateRequiredMembers = false,
+    ///     },
+    /// });
+    /// </code>
+    /// </example>
+    /// <seealso cref="MessagePackDefaults"/>
+    public static IServiceCollection AddMessagePackOptions(
+        this IServiceCollection services,
+        Func<MessagePack.MessagePackSerializerOptions, MessagePack.MessagePackSerializerOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        if (configure is null)
+        {
+            services.TryAddSingleton(MessagePackDefaults.DefaultSerializerOptions);
+            return services;
+        }
+
+        var options = configure(MessagePackDefaults.DefaultSerializerOptions)
+            ?? throw new InvalidOperationException("The MessagePack configure function must return serializer options.");
+
+        services.Replace(ServiceDescriptor.Singleton(options));
 
         return services;
     }
@@ -208,29 +337,6 @@ public static class CommandQueryExtensions
 
         services.AddTransient<IPipelineBehavior<EntityUpdateCommand<TKey, TUpdateModel, TReadModel>, TReadModel>, ValidateEntityModelCommandBehavior<TUpdateModel, TReadModel>>();
         services.AddTransient<IPipelineBehavior<EntityUpdateCommand<TKey, TUpdateModel, TReadModel>, TReadModel>, EntityChangeNotificationBehavior<TKey, TUpdateModel, TReadModel>>();
-
-        return services;
-    }
-
-    /// <summary>
-    /// Adds the entity patch behaviors to the service collection.
-    /// </summary>
-    /// <typeparam name="TKey">The key type for the entity model.</typeparam>
-    /// <typeparam name="TEntity">The type of entity being operated on.</typeparam>
-    /// <typeparam name="TReadModel">The type of the read model.</typeparam>
-    /// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
-    /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
-    /// <remarks>
-    /// This method registers change notification behaviors for patch operations.
-    /// Pipeline behaviors are registered in the order they should execute.
-    /// </remarks>
-    public static IServiceCollection AddEntityPatchBehaviors<TKey, TEntity, TReadModel>(this IServiceCollection services)
-        where TEntity : class, IHaveIdentifier<TKey>, new()
-    {
-        ArgumentNullException.ThrowIfNull(services);
-
-        // pipeline registration, run in order registered
-        services.AddTransient<IPipelineBehavior<EntityPatchCommand<TKey, TReadModel>, TReadModel>, EntityChangeNotificationBehavior<TKey, TEntity, TReadModel>>();
 
         return services;
     }

@@ -1,5 +1,4 @@
 using Arbiter.Communication.Email;
-using Arbiter.Communication.Extensions;
 
 using Azure;
 
@@ -13,26 +12,37 @@ namespace Arbiter.Communication.Azure;
 /// <summary>
 /// Provides an implementation of <see cref="IEmailDeliveryService"/> that delivers emails using Azure Communication Services.
 /// </summary>
+/// <remarks>
+/// The <see cref="EmailConfiguration.RecipientOverride"/> is read from the options monitor on each send, so a
+/// configuration reload applies to the next email. The connection string belongs to the singleton
+/// <see cref="Ace.EmailClient"/>; changing it requires a restart.
+/// </remarks>
 public partial class AzureEmailDeliveryService : IEmailDeliveryService
 {
     private readonly ILogger<AzureEmailDeliveryService> _logger;
     private readonly Ace.EmailClient _emailClient;
-    private readonly IOptions<EmailConfiguration> _options;
+    private readonly IOptionsMonitor<EmailConfiguration> _options;
+    private readonly string _optionsName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AzureEmailDeliveryService"/> class.
     /// </summary>
     /// <param name="logger">The logger used for diagnostic and error messages.</param>
     /// <param name="emailClient">The Azure Communication Services email client.</param>
-    /// <param name="options">The email configuration options.</param>
+    /// <param name="options">The monitor of the email configuration options.</param>
+    /// <param name="optionsName">
+    /// The name of the <see cref="EmailConfiguration"/> options to use; <see langword="null"/> for the default options.
+    /// </param>
     public AzureEmailDeliveryService(
         ILogger<AzureEmailDeliveryService> logger,
         Ace.EmailClient emailClient,
-        IOptions<EmailConfiguration> options)
+        IOptionsMonitor<EmailConfiguration> options,
+        string? optionsName = null)
     {
-        _logger = logger;
-        _emailClient = emailClient;
-        _options = options;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _emailClient = emailClient ?? throw new ArgumentNullException(nameof(emailClient));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _optionsName = optionsName ?? Options.DefaultName;
     }
 
     /// <summary>
@@ -49,7 +59,10 @@ public partial class AzureEmailDeliveryService : IEmailDeliveryService
         CancellationToken cancellationToken = default)
     {
         var recipients = emailMessage.Recipients.ToString();
-        var truncatedSubject = emailMessage.Content.Subject.Truncate(100);
+
+        var truncatedSubject = emailMessage.Content.Subject;
+        if (truncatedSubject.Length > 100)
+            truncatedSubject = truncatedSubject[..100];
 
         LogSendingEmailAzure(_logger, recipients, truncatedSubject);
 
@@ -58,16 +71,18 @@ public partial class AzureEmailDeliveryService : IEmailDeliveryService
             emailMessage = OverrideRecipient(emailMessage);
             Ace.EmailMessage message = ConvertMessage(emailMessage);
 
-            var sendOperation = await _emailClient.SendAsync(WaitUntil.Completed, message, cancellationToken).ConfigureAwait(false);
+            // Send the email message asynchronously
+            var sendOperation = await _emailClient.SendAsync(WaitUntil.Started, message, cancellationToken).ConfigureAwait(false);
 
-            if (sendOperation.Value.Status == Ace.EmailSendStatus.Succeeded)
+            if (sendOperation == null)
             {
-                LogEmailSentAzure(_logger, recipients, truncatedSubject);
-                return EmailResult.Success("Email sent successfully.");
+                LogEmailSendErrorAzure(_logger, recipients, truncatedSubject, "Unknown");
+                return EmailResult.Fail($"Email send failed with status Unknown");
             }
 
-            LogEmailSendErrorAzure(_logger, recipients, truncatedSubject, sendOperation.Value.Status);
-            return EmailResult.Fail($"Email send failed with status {sendOperation.Value.Status}");
+            LogEmailSentAzure(_logger, recipients, truncatedSubject, sendOperation.Id);
+            return EmailResult.Success($"Email queued successfully: {sendOperation.Id}");
+
         }
         catch (Exception ex)
         {
@@ -133,29 +148,35 @@ public partial class AzureEmailDeliveryService : IEmailDeliveryService
     /// <returns>The modified email message with the overridden recipient.</returns>
     private EmailMessage OverrideRecipient(EmailMessage emailMessage)
     {
-        var recipientOverride = _options.Value.RecipientOverride;
+        var recipientOverride = _options.Get(_optionsName).RecipientOverride;
         if (string.IsNullOrWhiteSpace(recipientOverride))
             return emailMessage;
 
-
         var originalRecipients = emailMessage.Recipients.ToString();
         var overrideAddress = new EmailAddress(recipientOverride);
-        var htmlMessage = $"{emailMessage.Content.HtmlBody}<p>Original Recipients: {originalRecipients}</p>";
+
+        var htmlMessage = !string.IsNullOrEmpty(emailMessage.Content.HtmlBody)
+            ? $"{emailMessage.Content.HtmlBody}<p>Original Recipients: {originalRecipients}</p>"
+            : emailMessage.Content.HtmlBody;
+
+        var textMessage = !string.IsNullOrEmpty(emailMessage.Content.TextBody)
+            ? $"{emailMessage.Content.TextBody}\n\nOriginal Recipients: {originalRecipients}"
+            : emailMessage.Content.TextBody;
 
         LogRecipientOverride(_logger, recipientOverride, originalRecipients);
 
         return emailMessage with
         {
             Recipients = new EmailRecipients { To = [overrideAddress] },
-            Content = emailMessage.Content with { HtmlBody = htmlMessage },
+            Content = emailMessage.Content with { HtmlBody = htmlMessage, TextBody = textMessage },
         };
     }
 
     [LoggerMessage(1, LogLevel.Debug, "Sending email to '{Recipients}' with subject '{Subject}' using Azure Communication")]
     static partial void LogSendingEmailAzure(ILogger logger, string recipients, string subject);
 
-    [LoggerMessage(2, LogLevel.Information, "Sent email to '{Recipients}' with subject '{Subject}'")]
-    static partial void LogEmailSentAzure(ILogger logger, string recipients, string subject);
+    [LoggerMessage(2, LogLevel.Information, "Sent email to '{Recipients}' with subject '{Subject}': {OperationId}")]
+    static partial void LogEmailSentAzure(ILogger logger, string recipients, string subject, string? operationId);
 
     [LoggerMessage(3, LogLevel.Error, "Error sending email to '{Recipients}' with subject '{Subject}'; Status: {Status}")]
     static partial void LogEmailSendErrorAzure(ILogger logger, string recipients, string subject, Ace.EmailSendStatus status);

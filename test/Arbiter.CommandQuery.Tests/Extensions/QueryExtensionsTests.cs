@@ -439,4 +439,127 @@ public class QueryExtensionsTests
         act.Should().Throw<ParseException>();
     }
 
+    [Test]
+    public void FilterKeyNormal()
+    {
+        var fruits = Fruit.Data();
+        fruits.Should().NotBeEmpty();
+
+        var list = fruits
+            .AsQueryable()
+            .Filter(new EntityFilter { Name = "Tags", Key = "color", Value = "red" })
+            .ToList();
+
+        list.Should().NotBeEmpty();
+        list.Count.Should().Be(3);
+        list.Should().AllSatisfy(f => f.Tags!["color"].Should().Be("red"));
+    }
+
+    [Test]
+    public void FilterKeyContains()
+    {
+        var fruits = Fruit.Data();
+        fruits.Should().NotBeEmpty();
+
+        var list = fruits
+            .AsQueryable()
+            .Filter(new EntityFilter { Name = "Tags", Key = "season", Operator = FilterOperators.Contains, Value = "sum" })
+            .ToList();
+
+        list.Should().NotBeEmpty();
+        list.Count.Should().Be(4);
+    }
+
+    [Test]
+    public void FilterKeyLogicalOr()
+    {
+        var fruits = Fruit.Data();
+        fruits.Should().NotBeEmpty();
+
+        var list = fruits
+            .AsQueryable()
+            .Filter(new EntityFilter
+            {
+                Logic = FilterLogic.Or,
+                Filters = new List<EntityFilter>
+                {
+                    new EntityFilter { Name = "Tags", Key = "color", Value = "blue" },
+                    new EntityFilter { Name = "Tags", Key = "color", Value = "purple" }
+                }
+            })
+            .ToList();
+
+        list.Should().NotBeEmpty();
+        list.Count.Should().Be(2);
+    }
+
+    [Test]
+    public void FilterIn()
+    {
+        var fruits = Fruit.Data();
+        fruits.Should().NotBeEmpty();
+
+        var list = fruits
+            .AsQueryable()
+            .Filter(new EntityFilter { Name = "Rank", Operator = FilterOperators.In, Value = new[] { 1, 7 } })
+            .ToList();
+
+        list.Should().HaveCount(4);
+        list.Should().OnlyContain(f => f.Rank == 1 || f.Rank == 7);
+    }
+
+    [Test]
+    public void FilterNotIn()
+    {
+        var fruits = Fruit.Data();
+        fruits.Should().NotBeEmpty();
+
+        var list = fruits
+            .AsQueryable()
+            .Filter(new EntityFilter { Name = "Rank", Operator = FilterOperators.NotIn, Value = new[] { 1, 7 } })
+            .ToList();
+
+        list.Should().HaveCount(6);
+        list.Should().OnlyContain(f => f.Rank != 1 && f.Rank != 7);
+    }
+
+    [Test]
+    public void FilterNotInWithStrings()
+    {
+        var fruits = Fruit.Data();
+        fruits.Should().NotBeEmpty();
+
+        var list = fruits
+            .AsQueryable()
+            .Filter(new EntityFilter { Name = "Name", Operator = FilterOperators.NotIn, Value = new[] { "Apple", "Pear" } })
+            .ToList();
+
+        list.Should().HaveCount(8);
+        list.Should().NotContain(f => f.Name == "Apple" || f.Name == "Pear");
+    }
+
+    [Test]
+    public void FilterNotInCombinedWithAnd()
+    {
+        var fruits = Fruit.Data();
+        fruits.Should().NotBeEmpty();
+
+        // negation must not leak into the sibling filter
+        var list = fruits
+            .AsQueryable()
+            .Filter(new EntityFilter
+            {
+                Logic = FilterLogic.And,
+                Filters =
+                [
+                    new EntityFilter { Name = "Rank", Operator = FilterOperators.NotIn, Value = new[] { 7 } },
+                    new EntityFilter { Name = "Rank", Operator = FilterOperators.GreaterThan, Value = 4 },
+                ]
+            })
+            .ToList();
+
+        list.Should().HaveCount(3);
+        list.Select(f => f.Rank).Should().BeEquivalentTo([5, 6, 8]);
+    }
+
 }

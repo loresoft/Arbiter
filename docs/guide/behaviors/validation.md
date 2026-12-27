@@ -212,7 +212,7 @@ var result = await mediator.Send(updateCommand);
 
 ### DomainException Structure
 
-When validation fails, behaviors throw a `DomainException` with structured error information:
+When validation fails, behaviors throw a `DomainException` with a 400 Bad Request status code and the validation errors:
 
 ```csharp
 try
@@ -221,35 +221,32 @@ try
 }
 catch (DomainException ex)
 {
-    // ex.StatusCode typically 400 for validation errors
-    // ex.Message contains validation summary
-    // ex.Data may contain detailed validation errors
-    
-    foreach (var error in ex.ValidationErrors)
+    // ex.StatusCode is 400 for validation errors
+    // ex.Message contains the validation summary
+    // ex.Errors maps each property name to its error messages
+
+    foreach (var (propertyName, messages) in ex.Errors ?? new Dictionary<string, string[]>())
     {
-        Console.WriteLine($"{error.PropertyName}: {error.ErrorMessage}");
+        Console.WriteLine($"{propertyName}: {string.Join(", ", messages)}");
     }
 }
 ```
 
+`DomainException` stores `StatusCode` and `Errors` in `Exception.Data`, under the `DomainException.StatusCodeDataKey` and `ErrorsDataKey` keys, so problem details converters such as `ProblemDetailsExtensions` in Arbiter.Server read them without a reference to `DomainException`.
+
 ### Validation Error Response
+
+The endpoints return the exception as Problem Details, with the errors keyed by property name:
 
 ```json
 {
-    "statusCode": 400,
-    "message": "Validation failed",
-    "errors": [
-        {
-            "propertyName": "Email",
-            "errorMessage": "Email address is required",
-            "attemptedValue": null
-        },
-        {
-            "propertyName": "Age", 
-            "errorMessage": "Age must be between 1 and 150",
-            "attemptedValue": -5
-        }
-    ]
+    "title": "One or more validation errors occurred.",
+    "status": 400,
+    "detail": "Validation Error: Email address is required",
+    "errors": {
+        "Email": ["Email address is required"],
+        "Age": ["Age must be between 1 and 150"]
+    }
 }
 ```
 
