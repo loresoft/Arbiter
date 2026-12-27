@@ -9,8 +9,8 @@ The `Arbiter.Communication.Twilio` package provides integration with Twilio for 
 
 ## Features
 
-- **SendGrid Email Service** - Send emails through SendGrid's API
-- **Twilio SMS Service** - Send SMS messages through Twilio's API
+- **SendGrid Email Service** - Send emails through SendGrid's v3 mail send API with a lightweight built-in client, no SendGrid SDK required
+- **Twilio SMS Service** - Send SMS messages through Twilio's Programmable Messaging API with a lightweight built-in client, no Twilio SDK required
 - **API key authentication** - Simple configuration using API keys
 - **Global delivery** - Worldwide SMS and email delivery
 - **Rich features** - Advanced email templates and SMS capabilities
@@ -196,6 +196,8 @@ public class ReceiptService(
 ```
 
 Keyed services are independent of the default `ISmsTemplateService` registered with `AddTwilioSmsDeliver`, both can be used in the same application.
+Each key has its own `ITwilioClient`, resolvable with `[FromKeyedServices("MX")] ITwilioClient`, using the named `HttpClient` `Twilio:{key}`.
+Customize the `HttpClient` for a key with `services.AddHttpClient("Twilio:MX")`.
 Other delivery services can be keyed with `AddKeyedSmsDeliver`. The factory receives the `IOptionsMonitor<SmsConfiguration>` and the options name, which is the key; read the options with `options.Get(optionsName)` on each send so a configuration reload is applied:
 
 ```csharp
@@ -242,6 +244,110 @@ Other email delivery services can be keyed with `AddKeyedEmailDelivery`. The fac
 ```csharp
 services.AddKeyedEmailDelivery("test", (serviceProvider, options, optionsName) => new MemoryEmailDeliverService());
 ```
+
+### SendGrid Client
+
+The package does not depend on the SendGrid SDK. It includes a small `ISendGridClient` that calls the [v3 mail send API](https://www.twilio.com/docs/sendgrid/api-reference/mail-send/mail-send) with `System.Text.Json`, and the request models in the `Arbiter.Communication.Twilio.Models` namespace.
+
+`AddSendGridEmailDeliver` registers `ISendGridClient` using the named `HttpClient` `SendGrid`. The API key is `EmailConfiguration.ServiceKey`, or `EmailConfiguration.Password` when not set.
+Requests are sent to `https://api.sendgrid.com/` unless the `HttpClient` has a `BaseAddress`, for example to use the EU data residency region:
+
+```csharp
+services.AddSendGridEmailDeliver();
+services.AddHttpClient(SendGridClient.HttpClientName, client => client.BaseAddress = new Uri("https://api.eu.sendgrid.com/"));
+```
+
+Use `ISendGridClient` directly for SendGrid features that `EmailMessage` does not cover, such as dynamic templates, categories or tracking settings:
+
+```csharp
+using System.Text.Json.Nodes;
+
+using Arbiter.Communication.Twilio;
+using Arbiter.Communication.Twilio.Models;
+
+public class WelcomeService(ISendGridClient sendGridClient)
+{
+    public async Task SendWelcome(string email, string name)
+    {
+        var personalization = new Personalization
+        {
+            To = [new EmailAddress(email, name)],
+            DynamicTemplateData = new JsonObject { ["name"] = name },
+        };
+
+        var request = new MailSendRequest
+        {
+            From = new EmailAddress("noreply@yourdomain.com", "Your Application"),
+            TemplateId = "d-your-template-id",
+            Personalizations = [personalization],
+            Categories = ["welcome"],
+        };
+
+        var response = await sendGridClient.SendEmail(request);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errors = response.Error?.Errors?.Select(e => e.Message);
+            // handle errors
+        }
+    }
+}
+```
+
+`SendEmail` returns a `MailSendResponse` with the `StatusCode`, the `MessageId` from the `X-Message-Id` header and, for a failed request, the response `Body` and parsed `Error`. It throws only for transport errors, such as a network failure or cancellation.
+
+> [!NOTE]
+> Earlier versions used the `SendGrid` and `SendGrid.Extensions.DependencyInjection` packages, and `ISendGridClient` was the SDK interface in the `SendGrid` namespace.
+> Code that used the SDK types through this package must reference the SendGrid packages directly, or switch to `Arbiter.Communication.Twilio.ISendGridClient`.
+> The default client now uses the named `HttpClient` `SendGrid`.
+
+### Twilio Client
+
+The package does not depend on the Twilio SDK. It includes a small `ITwilioClient` that calls the [create message API](https://www.twilio.com/docs/messaging/api/message-resource#create-a-message-resource) with `System.Text.Json`, and the SMS models `MessageCreateRequest`, `MessageCreateResponse`, `MessageResource` and `TwilioErrorResponse` in the `Arbiter.Communication.Twilio.Models` namespace.
+
+`AddTwilioSmsDeliver` registers `ITwilioClient` using the named `HttpClient` `Twilio`. Requests are authenticated with `SmsConfiguration.UserName` and `SmsConfiguration.Password`, and sent for the account `SmsConfiguration.ServiceKey`, or `UserName` when not set.
+Requests are sent to `https://api.twilio.com/` unless the `HttpClient` has a `BaseAddress`, for example to use a regional edge location:
+
+```csharp
+services.AddTwilioSmsDeliver();
+services.AddHttpClient(TwilioClient.HttpClientName, client => client.BaseAddress = new Uri("https://api.dublin.ie1.twilio.com/"));
+```
+
+Use `ITwilioClient` directly for Twilio features that `SmsMessage` does not cover, such as a Messaging Service or status callbacks:
+
+```csharp
+using Arbiter.Communication.Twilio;
+using Arbiter.Communication.Twilio.Models;
+
+public class AlertService(ITwilioClient twilioClient)
+{
+    public async Task SendAlert(string phoneNumber, string text)
+    {
+        var request = new MessageCreateRequest
+        {
+            To = phoneNumber,
+            MessagingServiceSid = "MGyour-messaging-service-sid",
+            Body = text,
+            StatusCallback = new Uri("https://yourdomain.com/sms/status"),
+        };
+
+        var response = await twilioClient.SendMessage(request);
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = $"{response.Error?.Code}: {response.Error?.Message}";
+            // handle error
+        }
+    }
+}
+```
+
+`SendMessage` returns a `MessageCreateResponse` with the `StatusCode`, the created `Message` and, for a failed request, the response `Body` and parsed `Error`. It throws only for transport errors, such as a network failure or cancellation.
+
+> [!NOTE]
+> Earlier versions used the `Twilio` package. The `TwilioSmsDeliveryService` constructors that took an `ITwilioRestClient`, or created one from configuration, are replaced by
+> `TwilioSmsDeliveryService(ILogger<TwilioSmsDeliveryService>, ITwilioClient, IOptionsMonitor<SmsConfiguration>, string?)`.
+> Code that used the SDK types through this package must reference the `Twilio` package directly, or switch to `Arbiter.Communication.Twilio.ITwilioClient`.
+> A message rejected by Twilio now returns a failed `SmsResult` with the Twilio error message and no `Exception`, in place of the SDK `ApiException`.
+> The package no longer references `Newtonsoft.Json`.
 
 ## Usage Examples
 

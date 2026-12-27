@@ -28,8 +28,15 @@ public class KeyedSmsServicesTests
         var mexico = serviceProvider.GetRequiredKeyedService<ISmsDeliveryService>("MX")
             .Should().BeOfType<TwilioSmsDeliveryService>().Subject;
 
-        unitedStates.Client.AccountSid.Should().Be("ACunitedstates");
-        mexico.Client.AccountSid.Should().Be("ACmexico");
+        unitedStates.Client.Should().BeOfType<TwilioClient>()
+            .Which.AccountSid.Should().Be("ACunitedstates");
+        mexico.Client.Should().BeOfType<TwilioClient>()
+            .Which.AccountSid.Should().Be("ACmexico");
+
+        // each key resolves its own keyed client
+        serviceProvider.GetRequiredKeyedService<ITwilioClient>("MX")
+            .Should().BeOfType<TwilioClient>()
+            .Which.AccountSid.Should().Be("ACmexico");
 
         var unitedStatesTemplate = serviceProvider.GetRequiredKeyedService<ISmsTemplateService>("US");
         var mexicoTemplate = serviceProvider.GetRequiredKeyedService<ISmsTemplateService>("MX");

@@ -1,10 +1,8 @@
 using Arbiter.Communication.Email;
+using Arbiter.Communication.Twilio.Models;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-
-using SendGrid;
-using SendGrid.Helpers.Mail;
 
 namespace Arbiter.Communication.Twilio;
 
@@ -72,7 +70,7 @@ public partial class SendGridEmailDeliveryService : IEmailDeliveryService
             var message = ConvertMessage(emailMessage);
 
             var response = await _sendGridClient
-                .SendEmailAsync(message, cancellationToken)
+                .SendEmail(message, cancellationToken)
                 .ConfigureAwait(false);
 
             if (response.IsSuccessStatusCode)
@@ -81,8 +79,7 @@ public partial class SendGridEmailDeliveryService : IEmailDeliveryService
                 return EmailResult.Success("Email sent successfully.");
             }
 
-            var body = await response.Body.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            LogEmailSendErrorSendGrid(_logger, recipients, truncatedSubject, response.StatusCode, body);
+            LogEmailSendErrorSendGrid(_logger, recipients, truncatedSubject, response.StatusCode, response.Body);
             return EmailResult.Fail($"Email send failed with status {response.StatusCode}");
         }
         catch (Exception ex)
@@ -92,56 +89,52 @@ public partial class SendGridEmailDeliveryService : IEmailDeliveryService
         }
     }
 
-    private static SendGridMessage ConvertMessage(EmailMessage emailMessage)
+    private static MailSendRequest ConvertMessage(EmailMessage emailMessage)
     {
-        var message = new SendGridMessage
+        // recipients are handled via personalizations
+        var personalization = CreatePersonalization(emailMessage);
+
+        var message = new MailSendRequest
         {
             From = ConvertEmail(emailMessage.Senders.From),
             Subject = emailMessage.Content.Subject,
-            HtmlContent = emailMessage.Content.HtmlBody,
-            PlainTextContent = emailMessage.Content.TextBody,
+            Personalizations = [personalization],
+            Content = CreateContent(emailMessage.Content),
         };
 
-        // only one reply-to address is supported by SendGrid
-        if (emailMessage.Senders.ReplyTo?.Count > 0)
-        {
-            var emailAddress = ConvertEmail(emailMessage.Senders.ReplyTo[0]);
-            message.SetReplyTo(emailAddress);
-        }
-
-        // recipients are handled via personalizations
-        var personalization = CreatePersonalization(emailMessage, message);
-
-        message.Personalizations ??= [];
-        message.Personalizations.Add(personalization);
+        // reply_to and reply_to_list cannot be combined
+        var replyTo = emailMessage.Senders.ReplyTo;
+        if (replyTo?.Count == 1)
+            message.ReplyTo = ConvertEmail(replyTo[0]);
+        else if (replyTo?.Count > 1)
+            message.ReplyToList = [.. replyTo.Select(ConvertEmail)];
 
         if (emailMessage.Attachments?.Count > 0)
-        {
-            foreach (var attachment in emailMessage.Attachments)
-            {
-                var mailAttachment = new SendGrid.Helpers.Mail.Attachment
-                {
-                    Content = Convert.ToBase64String(attachment.Content),
-                    Filename = attachment.Name,
-                    Type = attachment.ContentType,
-                };
-                message.AddAttachment(mailAttachment);
-            }
-        }
+            message.Attachments = [.. emailMessage.Attachments.Select(ConvertAttachment)];
 
         return message;
     }
 
-    private static Personalization CreatePersonalization(EmailMessage emailMessage, SendGridMessage message)
+    private static List<Content> CreateContent(EmailContent emailContent)
+    {
+        var contents = new List<Content>();
+
+        // SendGrid requires text/plain before text/html
+        if (!string.IsNullOrEmpty(emailContent.TextBody))
+            contents.Add(new Content(Content.PlainTextType, emailContent.TextBody));
+
+        if (!string.IsNullOrEmpty(emailContent.HtmlBody))
+            contents.Add(new Content(Content.HtmlType, emailContent.HtmlBody));
+
+        return contents;
+    }
+
+    private static Personalization CreatePersonalization(EmailMessage emailMessage)
     {
         var personalization = new Personalization();
 
         foreach (var recipient in emailMessage.Recipients.To)
-        {
-            var emailAddress = ConvertEmail(recipient);
-            personalization.Tos ??= [];
-            personalization.Tos.Add(emailAddress);
-        }
+            personalization.To.Add(ConvertEmail(recipient));
 
         if (emailMessage.Recipients.Cc?.Count > 0)
         {
@@ -150,15 +143,14 @@ public partial class SendGridEmailDeliveryService : IEmailDeliveryService
                 var emailAddress = ConvertEmail(cc);
 
                 // SendGrid requires at least one "To" recipient
-                if (personalization.Tos == null || personalization.Tos.Count == 0)
+                if (personalization.To.Count == 0)
                 {
-                    personalization.Tos ??= [];
-                    personalization.Tos.Add(emailAddress);
+                    personalization.To.Add(emailAddress);
                 }
                 else
                 {
-                    personalization.Ccs ??= [];
-                    personalization.Ccs.Add(emailAddress);
+                    personalization.Cc ??= [];
+                    personalization.Cc.Add(emailAddress);
                 }
             }
         }
@@ -170,15 +162,14 @@ public partial class SendGridEmailDeliveryService : IEmailDeliveryService
                 var emailAddress = ConvertEmail(bcc);
 
                 // SendGrid requires at least one "To" recipient
-                if (personalization.Tos == null || personalization.Tos.Count == 0)
+                if (personalization.To.Count == 0)
                 {
-                    personalization.Tos ??= [];
-                    personalization.Tos.Add(emailAddress);
+                    personalization.To.Add(emailAddress);
                 }
                 else
                 {
-                    personalization.Bccs ??= [];
-                    personalization.Bccs.Add(emailAddress);
+                    personalization.Bcc ??= [];
+                    personalization.Bcc.Add(emailAddress);
                 }
             }
         }
@@ -193,7 +184,21 @@ public partial class SendGridEmailDeliveryService : IEmailDeliveryService
         return personalization;
     }
 
-    private static SendGrid.Helpers.Mail.EmailAddress ConvertEmail(Email.EmailAddress emailAddress)
+    private static Attachment ConvertAttachment(EmailAttachment attachment)
+    {
+        var isInline = !string.IsNullOrEmpty(attachment.ContentId);
+
+        return new Attachment
+        {
+            Content = Convert.ToBase64String(attachment.Content),
+            Filename = attachment.Name,
+            Type = attachment.ContentType,
+            Disposition = isInline ? Attachment.InlineDisposition : Attachment.AttachmentDisposition,
+            ContentId = isInline ? attachment.ContentId : null,
+        };
+    }
+
+    private static Models.EmailAddress ConvertEmail(Email.EmailAddress emailAddress)
         => new(emailAddress.Address, emailAddress.DisplayName);
 
     /// <summary>

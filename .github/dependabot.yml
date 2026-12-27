@@ -57,6 +57,3 @@ updates:
           - "xunit.runner.*"
     ignore:
       - dependency-name: Microsoft.CodeAnalysis.CSharp
-      # SendGrid requires starkbank-ecdsa < 2.0.0
-      - dependency-name: starkbank-ecdsa
-        update-types: ["version-update:semver-major"]

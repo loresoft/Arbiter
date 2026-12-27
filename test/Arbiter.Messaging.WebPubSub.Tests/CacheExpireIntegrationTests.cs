@@ -25,6 +25,13 @@ public class CacheExpireIntegrationTests
     private static readonly TimeSpan ReadyTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
 
+    [Before(Test)]
+    public void EnsureConfigured()
+    {
+        // dotnet user-secrets set "AzureWebPubSub" "<Connection String>" --id "a6c8f6a5-2d49-4b1b-a7df-0243c7ed11b7"
+        UserSecrets.Configuration.GetConnectionStringOrSkip(ConnectionStringName);
+    }
+
     [Test]
     public async Task ExpireCommandRemovesCacheKeyOnSubscriber()
     {
@@ -255,7 +262,7 @@ public class CacheExpireIntegrationTests
             var builder = Host.CreateApplicationBuilder();
 
             // user-secret connection string shared with the other Web PubSub tests
-            builder.Configuration.AddUserSecrets("a6c8f6a5-2d49-4b1b-a7df-0243c7ed11b7");
+            builder.Configuration.AddUserSecrets(UserSecrets.Id);
 
             builder.Services.AddHybridCache();
             builder.Services.AddWebPubSub(
